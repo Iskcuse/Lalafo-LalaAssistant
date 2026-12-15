@@ -137,6 +137,16 @@ async function poll() {
   } catch { /* сеть пропала — попробуем позже */ }
 }
 
+// Стоковое фото не загрузилось (нет сети до Pexels) — показываем иллюстрацию. Имя — после # в адресе фото.
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement) || img.dataset.fallback) return;
+  const name = (img.getAttribute('src') || '').split('#')[1];
+  if (!name || !/^p\d-\d$/.test(name)) return;
+  img.dataset.fallback = '1';
+  img.src = `/assets/img/${name}.svg`;
+}, true);
+
 window.addEventListener('hashchange', () => { document.getElementById('modal-root').innerHTML = ''; route(); });
 (async () => {
   await session.load();

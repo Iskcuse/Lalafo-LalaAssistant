@@ -134,6 +134,8 @@ def search(db: DB, user: OptionalUser, q: str = "", district: str = "", fmt: str
         if req is not None and p.booking_enabled:
             try:
                 s, e = av.window(p, fmt, req.day, req.nights, req.start_time, req.hours)
+                if fmt == "daily" and av.late_checkin_open(p, req.day, now):
+                    s = av.round_up(now, 15)
                 available = s > now and not av.find_conflict(db, p, s, e, now) and \
                     not (p.closed_until and req.day <= p.closed_until)
                 qt = quote(p, p.price_rules, fmt, s, e, guests, now=now)
@@ -215,7 +217,7 @@ def listing_quote(listing_id: int, body: Stay, db: DB):
     prop, now = listing.property, utcnow()
     req = bsvc.Request(body.format, body.date, body.nights, body.start_time, body.hours, body.guests,
                        body.early_checkin, body.late_checkout)
-    start, end = bsvc.build_window(prop, req)
+    start, end = bsvc.build_window(prop, req, now)
     bsvc.validate_request(prop, listing, req, start, now)
     q = quote(prop, prop.price_rules, req.format, start, end, req.guests, req.early_checkin, req.late_checkout, now)
     busy = av.find_conflict(db, prop, start, end, now)

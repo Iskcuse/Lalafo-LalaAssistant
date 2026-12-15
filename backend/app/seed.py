@@ -36,8 +36,21 @@ from .timeutil import local_at, local_today, parse_hhmm, utcnow
 DEMO_PASSWORD = "demo12345"
 
 
+# Фото — бесплатные стоковые снимки с Pexels (лицензия Pexels разрешает использование без оплаты).
+# Это не фото реальных объектов. Если Pexels недоступен, интерфейс покажет иллюстрацию из
+# /assets/img/<имя после #>.svg.
+STOCK = {
+    "p1": [7060811, 6207825, 6508341, 7031718],   # гостиная, спальня, кухня, спальня
+    "p2": [5998039, 11018286, 6492390],           # студия, спальня, кровать
+    "p3": [6908500, 14101565, 6508341],           # гостиная, спальня, кухня
+    "p4": [449460, 7031408, 722497],              # дом у горного озера, коттедж, озеро
+}
+
+
 def _photos(prefix: str, n: int) -> list[str]:
-    return [f"/assets/img/{prefix}-{i}.svg" for i in range(1, n + 1)]
+    ids = STOCK.get(prefix, [])
+    return [f"https://images.pexels.com/photos/{pid}/pexels-photo-{pid}.jpeg?auto=compress&cs=tinysrgb&w=1200"
+            f"#{prefix}-{i}" for i, pid in enumerate(ids[:n], start=1)]
 
 
 def seed(db: Session) -> None:
@@ -221,7 +234,7 @@ def seed_if_empty(db: Session) -> bool:
 
 def main() -> None:
     from .db import SessionLocal, engine
-    parser = argparse.ArgumentParser(description="Демо-данные Лалы")
+    parser = argparse.ArgumentParser(description="Демо-данные Lala")
     parser.add_argument("--reset", action="store_true", help="удалить все данные и создать заново")
     args = parser.parse_args()
     with SessionLocal() as db:

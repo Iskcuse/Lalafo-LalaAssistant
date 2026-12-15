@@ -115,3 +115,20 @@ def test_checked_in_closes_automatically_after_checkout(guest, host, today):
     guest.login("guest@demo.kg")
     host.get("/api/host/overview")
     assert guest.get(f"/api/bookings/{b['id']}").json()["status"] == "COMPLETED"
+
+
+def test_late_checkin_today_until_23(guest, today):
+    from app.timeutil import local_at
+    timeutil.set_now_override(local_at(today, time(21, 4)))
+    guest.login("guest@demo.kg")
+    day = today.isoformat()
+    cal = {d["date"]: d for d in guest.get(f"/api/listings/3/calendar?start={day}&days=3").json()["days"]}
+    assert cal[day]["state"] == "available" and cal[day].get("late_checkin")
+    q = guest.post("/api/listings/3/quote", {"format": "daily", "date": day, "nights": 1, "guests": 1})
+    assert q.status_code == 200 and q.json()["available"], q.text
+    b = guest.post("/api/listings/3/bookings", booking_body(today, nights=1, guests=1))
+    assert b.status_code == 201, b.text
+    assert "21:15" in b.json()["when"]
+    timeutil.set_now_override(local_at(today, time(23, 10)))
+    r = guest.post("/api/listings/3/quote", {"format": "daily", "date": day, "nights": 1, "guests": 1})
+    assert r.status_code == 422 and "23:00" in r.json()["detail"]

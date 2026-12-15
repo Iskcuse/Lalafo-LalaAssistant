@@ -277,3 +277,22 @@ details.more[open] summary::after { content: "−"; }
 @keyframes sk { to { background-position: -200% 0; } }
 .warn-text { color: #b45309; }
 .stack > a.btn.wide { display: flex; justify-content: center; width: 100%; box-sizing: border-box; }
+
+/* v3.3: календарь читается лучше — у дней и легенды есть рамки */
+.cal { gap: 4px; }
+.day.available { box-shadow: inset 0 0 0 1px #cfd8d3; }
+.day.available small { color: #4b5563; }
+.day.booked, .day.blocked, .day.checked_in, .day.pending, .day.partial, .day.cleaning { box-shadow: inset 0 0 0 1px #d6d9de; }
+.legend { gap: 8px; color: #374151; font-size: 12.5px; margin-top: 12px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; border: 1px solid #d1d5db; border-radius: 999px; background: #fff; }
+.legend i { width: 16px; height: 16px; margin: 0; border: 1.5px solid #6b7280; border-radius: 4px; vertical-align: middle; }
+.legend.host i { border-color: #374151; }
+
+/* Кнопки дат в панели брони: даты выбираются в большом календаре */
+.datebtn { display: block; width: 100%; margin-top: 4px; padding: 10px 12px; text-align: left; font: inherit; font-size: 15px; color: var(--ink);
+  background: #fff; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.datebtn.empty { color: var(--green); font-weight: 600; }
+.datebtn:hover { border-color: var(--green); }
+#cal.flash { animation: calflash 1.2s ease-out; border-radius: 12px; }
+@keyframes calflash { 0% { box-shadow: 0 0 0 0 rgba(25,164,99,.0); } 20% { box-shadow: 0 0 0 6px rgba(25,164,99,.35); } 100% { box-shadow: 0 0 0 0 rgba(25,164,99,0); } }
+.legend i.mine { border: 1.5px solid var(--green); } .legend i.mine_pending { border: 1.5px dashed var(--green); }

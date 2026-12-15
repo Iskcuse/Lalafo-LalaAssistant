@@ -48,6 +48,9 @@ export async function render(main, id) {
     early: false, late: false, quote: null, error: null,
   };
   if (st.format !== 'daily') st.end = null;
+  // Сохранённые даты из прошлого визита могли устареть — не подставляем прошедшие.
+  const todayStr = toIso(new Date());
+  if (st.start && st.start < todayStr) { st.start = null; st.end = null; }
   const recent = prefs.get('recent', []).filter((r) => r.id !== data.id);
   prefs.set('recent', [{ id: data.id, name: data.name }, ...recent].slice(0, 6));
 
@@ -76,6 +79,7 @@ export async function render(main, id) {
         <p style="white-space:pre-line">${esc(p.description)}</p>
         <h2>Удобства</h2><div class="amen">${p.amenities.map((a) => `<span>${esc(a.label)}</span>`).join('')}</div>
         <h2 style="margin-top:24px" id="cal-title">Свободные даты</h2>
+        <p class="small muted" style="margin:-4px 0 10px">${st.format === 'daily' ? 'Нажмите день заезда, затем последнюю ночь — цена посчитается справа. Под числом — цена за ночь.' : 'Нажмите день, затем выберите свободный час.'}</p>
         <div class="cal-head"><button class="btn ghost small" id="prev" aria-label="Предыдущий месяц">‹</button><span class="small muted" id="cal-hint"></span><button class="btn ghost small" id="next" aria-label="Следующий месяц">›</button></div>
         <div id="cal"></div>
         <div id="slots" style="margin-top:12px"></div>
@@ -146,11 +150,13 @@ export async function render(main, id) {
     let body = `<div class="row between"><div style="font-size:22px;font-weight:700">${money(fmt?.price || data.price_daily)} <span class="small muted" style="font-weight:400">за ${unit}</span></div>${data.instant ? '<span class="tag green">Мгновенно</span>' : ''}</div>`;
     if (data.formats.length > 1) body += `<div class="seg" style="margin-top:12px" role="group" aria-label="Формат аренды">${data.formats.map((f) => `<button type="button" data-fmt="${f.code}" class="${f.code === st.format ? 'on' : ''}">${esc(f.label)}</button>`).join('')}</div>`;
     body += `<div class="grid2" style="margin-top:12px">
-      <label class="field">${st.format === 'daily' ? 'Заезд' : 'Дата'}<input type="date" id="p-start" min="${todayIso}" value="${st.start || ''}"></label>
-      ${st.format === 'daily' ? `<label class="field">Выезд<input type="date" id="p-end" min="${st.start ? addDays(st.start, 1) : todayIso}" value="${st.end || ''}"></label>` : ''}
+      <div class="field">${st.format === 'daily' ? 'Заезд' : 'Дата'}<button type="button" class="datebtn ${st.start ? '' : 'empty'}" data-pick="start">${st.start ? fmtDay(st.start) : 'Выбрать'}</button></div>
+      ${st.format === 'daily' ? `<div class="field">Выезд<button type="button" class="datebtn ${st.end ? '' : 'empty'}" data-pick="end">${st.end ? fmtDay(st.end) : 'Выбрать'}</button></div>` : ''}
       ${st.format === 'hourly' ? `<label class="field">Часов<select id="p-hours">${[2, 3, 4, 5, 6, 8, 10, 12].map((h) => `<option ${h === st.hours ? 'selected' : ''}>${h}</option>`).join('')}</select></label>` : ''}
       <label class="field">Гостей<select id="p-guests">${Array.from({ length: p.capacity }, (_, i) => `<option ${i + 1 === st.guests ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label></div>`;
-    if (st.format === 'daily') body += `<div class="small muted" style="margin-top:6px">Заезд с ${esc(p.checkin_time)}, выезд до ${esc(p.checkout_time)}</div>
+    const lateToday = st.format === 'daily' && st.start && (st.days || []).some((x) => x.date === st.start && x.late_checkin);
+    if (lateToday) body += '<div class="small" style="margin-top:6px;color:var(--green-dark, #0c5c36)">Сегодня — поздний заезд: обычный заезд с 14:00 уже прошёл, но забронировать на эту ночь можно до 23:00.</div>';
+    else if (st.format === 'daily') body += `<div class="small muted" style="margin-top:6px">Заезд с ${esc(p.checkin_time)}, выезд до ${esc(p.checkout_time)}</div>
       <div class="row" style="margin-top:8px">${p.prices.early_checkin_fee || true ? '<label class="check"><input type="checkbox" id="p-early" ' + (st.early ? 'checked' : '') + '>Ранний заезд</label>' : ''}<label class="check"><input type="checkbox" id="p-late" ${st.late ? 'checked' : ''}>Поздний выезд</label></div>`;
     if (st.format === 'hourly' && st.start && !st.startTime) body += '<div class="alert info" style="margin-top:10px">Выберите время начала в календаре слева</div>';
     if (loading) body += '<div class="skeleton" style="height:120px;margin-top:12px"></div>';
@@ -169,14 +175,14 @@ export async function render(main, id) {
       <p class="small muted" style="text-align:center;margin:8px 0 0">${data.is_owner ? 'Это ваше объявление' : (data.booking_enabled ? 'Деньги сейчас не списываются' : 'Хозяин временно выключил бронирование — напишите в чат')}</p>
       ${data.is_owner ? '' : '<button class="btn ghost wide" id="write2" style="margin-top:8px">Задать вопрос в чате</button>'}`;
     panel.innerHTML = body;
-    $('#mbar').innerHTML = `<div class="grow"><b>${q && q.available ? money(q.total + q.deposit) : money(fmt?.price || data.price_daily)}</b><div class="small muted">${q && q.available ? 'всего с залогом' : `за ${unit}`}</div></div><button class="btn" id="mbook" ${canBook ? '' : 'disabled'}>${canBook ? (data.instant ? 'Забронировать' : 'Отправить заявку') : 'Выберите даты'}</button>`;
+    $('#mbar').innerHTML = `<div class="grow"><b>${q && q.available ? money(q.total + q.deposit) : money(fmt?.price || data.price_daily)}</b><div class="small muted">${q && q.available ? 'всего с залогом' : `за ${unit}`}</div></div><button class="btn" id="mbook" ${canBook || !st.quote ? '' : 'disabled'}>${canBook ? (data.instant ? 'Забронировать' : 'Отправить заявку') : 'Выберите даты'}</button>`;
     bindPanel();
   }
 
   function bindPanel() {
     $$('[data-fmt]', panel).forEach((b) => { b.onclick = () => { st.format = b.dataset.fmt; st.end = null; st.startTime = null; drawCalendar(); loadSlots(); requestQuote(); }; });
-    $('#p-start', panel).onchange = (e) => { st.start = e.target.value || null; if (st.format === 'daily' && st.start && (!st.end || st.end <= st.start)) st.end = addDays(st.start, 1); st.startTime = null; syncMonth(); loadSlots(); requestQuote(); };
-    const end = $('#p-end', panel); if (end) end.onchange = (e) => { st.end = e.target.value || null; drawCalendar(); requestQuote(); };
+    // Даты выбираются в большом календаре: там видно, что свободно и сколько стоит каждая ночь.
+    $$('[data-pick]', panel).forEach((b) => { b.onclick = () => showCalendar(b.dataset.pick === 'end' && st.start ? 'Нажмите последнюю ночь в календаре' : 'Нажмите день заезда в календаре'); });
     const hours = $('#p-hours', panel); if (hours) hours.onchange = (e) => { st.hours = Number(e.target.value); requestQuote(); };
     $('#p-guests', panel).onchange = (e) => { st.guests = Number(e.target.value); requestQuote(); };
     const early = $('#p-early', panel); if (early) early.onchange = (e) => { st.early = e.target.checked; requestQuote(); };
@@ -187,8 +193,15 @@ export async function render(main, id) {
       location.hash = `#/checkout/${id}?${new URLSearchParams({ ...stayBody(), early_checkin: st.early ? 1 : '', late_checkout: st.late ? 1 : '' })}`;
     };
     $('#book', panel).onclick = go;
-    $('#mbook').onclick = go;
+    $('#mbook').onclick = () => (st.quote && st.quote.available ? go() : showCalendar('Выберите даты в календаре'));
     const w2 = $('#write2', panel); if (w2) w2.onclick = openChat;
+  }
+
+  function showCalendar(text) {
+    const box = $('.cal-wrap') || $('#cal');
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    box.classList.remove('flash'); void box.offsetWidth; box.classList.add('flash');
+    toast(text);
   }
 
   function syncMonth() {

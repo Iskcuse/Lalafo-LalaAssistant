@@ -17,7 +17,8 @@ os.makedirs(OUT, exist_ok=True)
 errs=[]
 def watch(pg,name):
     pg.on("pageerror", lambda e: errs.append(f"{name} pageerror: {e}"))
-    pg.on("console", lambda m: m.type=="error" and errs.append(f"{name} console: {m.text}"))
+    # Внешние фото (Pexels) могут не грузиться без интернета — интерфейс подменяет их иллюстрациями.
+    pg.on("console", lambda m: m.type=="error" and "Failed to load resource: net::" not in m.text and errs.append(f"{name} console: {m.text}"))
 def shot(pg,n): pg.screenshot(path=os.path.join(OUT, f"{n}.png"), full_page=False)
 with sync_playwright() as p:
     b=p.chromium.launch()

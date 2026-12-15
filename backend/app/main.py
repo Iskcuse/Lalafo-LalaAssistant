@@ -1,4 +1,4 @@
-"""Лала — бронирование посуточной аренды для lalafo. API и раздача интерфейса.
+"""Lala — бронирование посуточной аренды для lalafo. API и раздача интерфейса.
 
 Запуск: uvicorn app.main:app --reload  (из папки backend)
 Интерфейс: http://localhost:8000/        Документация API: http://localhost:8000/docs
@@ -68,7 +68,7 @@ async def lifespan(app: FastAPI):
         await task
 
 
-app = FastAPI(title="Лала — бронирование посуточной аренды", version="2.0.0", lifespan=lifespan,
+app = FastAPI(title="Lala — бронирование посуточной аренды", version="2.0.0", lifespan=lifespan,
               dependencies=[Depends(require_csrf_header), Depends(limit_writes)],
               docs_url="/docs", redoc_url=None)
 

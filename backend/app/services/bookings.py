@@ -121,11 +121,15 @@ def needs_outcome(b: Booking, now: datetime) -> bool:
     return b.status == "CONFIRMED" and b.start_at + timedelta(hours=2) <= now
 
 
-def build_window(prop: Property, req: Request) -> tuple[datetime, datetime]:
+def build_window(prop: Property, req: Request, now: datetime | None = None) -> tuple[datetime, datetime]:
     try:
-        return av.window(prop, req.format, req.day, req.nights, req.start_time, req.hours)
+        start, end = av.window(prop, req.format, req.day, req.nights, req.start_time, req.hours)
     except av.InvalidWindow as e:
         raise BookingError(422, str(e)) from e
+    if now is not None and req.format == "daily" and av.late_checkin_open(prop, req.day, now):
+        # Поздний заезд сегодня: время заезда уже наступило — бронь начинается с ближайших 15 минут.
+        start = av.round_up(now, 15)
+    return start, end
 
 
 def validate_request(prop: Property, listing: Listing | None, req: Request, start: datetime, now: datetime) -> None:
@@ -141,13 +145,16 @@ def validate_request(prop: Property, listing: Listing | None, req: Request, star
     if req.format == "daily" and req.nights > settings.max_nights:
         raise BookingError(422, f"Не больше {settings.max_nights} ночей за одну бронь")
     if start <= now:
+        if req.format == "daily" and req.day == local_today(now):
+            raise BookingError(422, f"Заезд на сегодня принимается до {av.LATE_CHECKIN_UNTIL:%H:%M}. "
+                                    "Выберите дату с завтрашнего дня")
         raise BookingError(422, "Это время уже прошло. Выберите будущие даты")
     if req.day > local_today(now) + timedelta(days=365):
         raise BookingError(422, "Бронировать можно не дальше чем на год вперёд")
 
 
 def make_quote(db: Session, prop: Property, req: Request, now: datetime) -> Quote:
-    start, end = build_window(prop, req)
+    start, end = build_window(prop, req, now)
     return quote(prop, prop.price_rules, req.format, start, end, req.guests, req.early_checkin, req.late_checkout,
                  now)
 
@@ -200,7 +207,7 @@ def create_guest_booking(db: Session, guest: User, listing: Listing, req: Reques
         if prop.owner_id == guest.id:
             raise BookingError(409, "Нельзя бронировать свой объект. Для своих броней есть «Добавить бронь»")
         expire_pending(db, now, prop.id)
-        start, end = build_window(prop, req)
+        start, end = build_window(prop, req, now)
         validate_request(prop, listing, req, start, now)
         busy = av.find_conflict(db, prop, start, end, now)
         if busy:

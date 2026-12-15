@@ -18,6 +18,21 @@ from ..models import AvailabilityBlock, Booking, Property
 from ..timeutil import daterange, local_at, local_today, parse_hhmm, to_local
 
 HOLDING = ("CONFIRMED", "CHECKED_IN")
+# До скольки можно забронировать посуточно «на сегодня», если обычное время заезда уже прошло.
+LATE_CHECKIN_UNTIL = time(23, 0)
+
+
+def late_checkin_open(prop: Property, day: date, now: datetime) -> bool:
+    """Сегодня, время заезда прошло, но ещё не 23:00 — можно заехать поздно вечером."""
+    if day != local_today(now):
+        return False
+    return local_at(day, parse_hhmm(prop.checkin_time)) <= now < local_at(day, LATE_CHECKIN_UNTIL)
+
+
+def round_up(dt: datetime, minutes: int) -> datetime:
+    dt = dt.replace(second=0, microsecond=0)
+    extra = (-dt.minute) % minutes
+    return dt + timedelta(minutes=extra or minutes)
 
 
 class InvalidWindow(ValueError):
@@ -115,7 +130,10 @@ def day_calendar(db: Session, prop: Property, start: date, days: int, now: datet
         night_start, night_end = window(prop, "daily", day, 1)
         price, price_source = night_price(prop, rules, day)
         item: dict = {"date": day.isoformat(), "price": price, "price_source": price_source, "state": "available"}
-        if day < today or night_start <= now or (prop.closed_until and day <= prop.closed_until):
+        late = late_checkin_open(prop, day, now)
+        if late:
+            item["late_checkin"] = True
+        if day < today or (night_start <= now and not late) or (prop.closed_until and day <= prop.closed_until):
             item["state"] = "closed" if day >= today and prop.closed_until and day <= prop.closed_until else "past"
         else:
             hit = None
