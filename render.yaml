@@ -1,0 +1,19 @@
+# Деплой backend на Render: New → Blueprint → выбрать репозиторий.
+services:
+  - type: web
+    name: lala-admin-api
+    runtime: docker
+    rootDir: backend
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: ALLOWED_ORIGINS
+        value: "https://<github-user>.github.io"   # заменить на свой адрес Pages
+      - key: HOST_TOKEN
+        generateValue: true                       # код хозяина, смотреть в панели Render
+      - key: TRUST_PROXY
+        value: "1"                                # Render проксирует запросы
+      - key: SEED_DEMO
+        value: "1"
+      - key: ANTHROPIC_API_KEY
+        sync: false                               # необязательно, задать вручную

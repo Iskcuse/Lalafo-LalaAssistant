@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# База и секреты
+*.db
+*.db-*
+.env
+
+# Системное
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+node_modules/
