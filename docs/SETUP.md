@@ -13,12 +13,13 @@
 
 > Чтобы коммиты засчитывались вам, в GitHub Desktop → Settings → Git должна стоять та же почта, что в вашем аккаунте GitHub.
 
-## 3. Включить живое демо
+## 3. Живое демо
 
-1. Репозиторий → **Settings** → **Pages** → Source: **GitHub Actions**.
-2. Вкладка **Actions** → дождитесь зелёной галочки у «Deploy frontend to GitHub Pages».
-3. Ссылка: https://iskcuse.github.io/Lalafo-LalaAssistant/. Без backend страница работает в демо-режиме.
-4. Backend: render.com → New → **Blueprint** → этот репозиторий. Сгенерированный `HOST_TOKEN` берите в Environment и передавайте команде только личными сообщениями. После деплоя впишите адрес API в `frontend/config.js`, а адрес Pages — в `ALLOWED_ORIGINS` на Render.
+Приложению нужен сервер и база данных, поэтому оно работает на **Render**, а не на GitHub Pages.
+1. Зайдите на render.com через GitHub → **New** → **Blueprint** → выберите этот репозиторий.
+2. Render прочитает `render.yaml` и создаст веб-сервис и бесплатную базу PostgreSQL. Через 5–10 минут появится адрес вида `https://lala-booking.onrender.com`.
+3. Впишите этот адрес в `pages/index.html` (кнопка «Открыть демо»). На GitHub Pages будет красивая ссылка `https://iskcuse.github.io/Lalafo-LalaAssistant/`, ведущая на демо.
+4. Бесплатный сервер засыпает без посетителей. Перед защитой откройте демо заранее, чтобы оно проснулось.
 
 ## 4. IDE
 
@@ -36,9 +37,10 @@
    pip install -r requirements-dev.txt
    ```
 4. Правый клик по папке `backend` → **Mark Directory as** → **Sources Root** (чтобы работал импорт `app`).
-5. **Запуск API:** Run → Edit Configurations → + → **Python** → Module: `uvicorn`, Parameters: `app.main:app --reload`, Working directory: `backend`, Environment: `HOST_TOKEN=dev-secret`. Документация API: http://localhost:8000/docs
-6. **Тесты:** правый клик по `backend/tests` → **Run 'pytest in tests'**. Все тесты должны быть зелёными перед каждым пушем.
-7. **Фронт:** правый клик по `frontend/index.html` → Open In → Browser. Для работы с локальным API впишите `apiUrl: 'http://localhost:8000'` в `frontend/config.js`. **Не коммитьте это изменение**: на Pages должен стоять адрес Render.
+5. **Запуск:** Run → Edit Configurations → + → **Python** → Module: `uvicorn`, Parameters: `app.main:app --reload`, Working directory: `backend`. Откройте http://localhost:8000 — это и интерфейс, и API (документация на `/docs`).
+6. **Демо-данные заново:** в терминале `python -m app.seed --reset` из папки `backend`.
+7. **Тесты:** правый клик по `backend/tests` → **Run 'pytest in tests'**. Перед каждым пушем все тесты должны быть зелёными.
+8. **Фронтенд** лежит в `frontend/` и обновляется без сборки: сохранили файл — обновите страницу.
 
 ## 5. Каждый день
 

@@ -1,8 +1,8 @@
-name: Deploy frontend to GitHub Pages
+name: Deploy landing to GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ["frontend/**", ".github/workflows/pages.yml"]
+    paths: ["pages/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -25,6 +25,6 @@ jobs:
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: frontend
+          path: pages
       - id: deployment
         uses: actions/deploy-pages@v4

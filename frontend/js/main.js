@@ -1,0 +1,149 @@
+// Точка входа: шапка, маршрутизация по хэшу, опрос уведомлений для синхронизации гостя и хозяина.
+import { api } from './api.js';
+import { $, esc, icons, toast } from './ui.js';
+import { session } from './session.js';
+import * as search from './views/search.js';
+import * as listing from './views/listing.js';
+import * as checkout from './views/checkout.js';
+import * as booking from './views/booking.js';
+import * as mine from './views/mine.js';
+import * as chat from './views/chat.js';
+import * as auth from './views/auth.js';
+import * as host from './views/host.js';
+import * as admin from './views/admin.js';
+
+const routes = [
+  [/^#?\/?$/, search.render],
+  [/^#\/search/, search.render],
+  [/^#\/l\/(\d+)/, listing.render],
+  [/^#\/checkout\/(\d+)/, checkout.render],
+  [/^#\/booking\/(\d+)/, booking.render],
+  [/^#\/me\/bookings/, mine.renderBookings],
+  [/^#\/favorites/, mine.renderFavorites],
+  [/^#\/chat\/?(\d+)?/, chat.render],
+  [/^#\/login/, auth.render],
+  [/^#\/admin/, admin.render],
+  [/^#\/host\/calendar/, host.renderCalendar],
+  [/^#\/host\/bookings\/(\d+)/, host.renderBooking],
+  [/^#\/host\/bookings/, host.renderBookings],
+  [/^#\/host\/properties\/(\d+)/, host.renderProperty],
+  [/^#\/host\/properties/, host.renderProperties],
+  [/^#\/host\/reviews/, host.renderReviews],
+  [/^#\/host/, host.renderOverview],
+];
+
+let current = { hash: null, cleanup: null };
+
+export async function route({ silent = false } = {}) {
+  const hash = location.hash || '#/';
+  const main = $('#app');
+  if (!silent) {
+    if (current.hash && current.hash.startsWith('#/search') || current.hash === '#/') {
+      sessionStorage.setItem(`scroll:${current.hash}`, String(window.scrollY));
+    }
+    main.innerHTML = '<div class="state">Загрузка…</div>';
+  }
+  if (current.cleanup) { current.cleanup(); current.cleanup = null; }
+  for (const [re, view] of routes) {
+    const m = hash.match(re);
+    if (m) {
+      current.hash = hash;
+      try {
+        current.cleanup = await view(main, ...m.slice(1)) || null;
+      } catch (err) {
+        if (err.status === 401) { location.hash = `#/login?next=${encodeURIComponent(hash)}`; return; }
+        main.innerHTML = `<div class="state"><h2>Не удалось открыть страницу</h2><p>${esc(err.message)}</p><button class="btn ghost" onclick="location.reload()">Обновить</button></div>`;
+      }
+      if (!silent) {
+        const saved = sessionStorage.getItem(`scroll:${hash}`);
+        window.scrollTo(0, saved ? Number(saved) : 0);
+      }
+      renderNav();
+      return;
+    }
+  }
+  main.innerHTML = '<div class="state"><h2>Страница не найдена</h2><a class="btn" href="#/">На главную</a></div>';
+}
+
+export function renderNav() {
+  const user = session.user;
+  const unread = session.unread;
+  const bell = `<a class="navlink" href="#/me/bookings" title="Уведомления" id="bell">${icons.bell}${unread ? `<span class="badge">${unread}</span>` : ''}</a>`;
+  $('#topnav').innerHTML = user ? `
+    <a class="navlink" href="#/favorites">Избранное</a>
+    <a class="navlink" href="#/chat">Чаты</a>
+    <a class="navlink" href="#/me/bookings">Мои бронирования</a>
+    <a class="navlink" href="#/host">Управление арендой</a>
+    <div class="menu">
+      <button class="navlink" id="notif-btn" aria-haspopup="true">${icons.bell}${unread ? `<span class="badge">${unread}</span>` : ''}</button>
+      <div class="menu-list" id="notif-list" hidden></div>
+    </div>
+    <div class="menu">
+      <button class="navlink" id="user-btn" aria-haspopup="true">${esc(user.name.split(' ')[0])} ▾</button>
+      <div class="menu-list" id="user-menu" hidden>
+        <div class="small muted" style="padding:8px 12px">${esc(user.email)}</div>
+        <a href="#/me/bookings">Мои бронирования</a><a href="#/favorites">Избранное</a><a href="#/chat">Чаты</a>
+        <a href="#/host">Управление арендой</a><button id="logout">Выйти</button>
+      </div>
+    </div>` : '<a class="btn" href="#/login">Войти</a>';
+  void bell;
+  const h = location.hash;
+  const on = (re) => (re.test(h) ? 'on' : '');
+  $('#tabbar').innerHTML = `
+    <a href="#/" class="${on(/^#?\/?$|^#\/search|^#\/l\//)}">${icons.search}Поиск</a>
+    <a href="#/favorites" class="${on(/^#\/favorites/)}">${icons.heart.replace('#1d2430', 'currentColor')}Избранное</a>
+    <a href="#/chat" class="${on(/^#\/chat/)}">${icons.chat}Чаты${unread ? '<span class="badge" style="right:22%">' + unread + '</span>' : ''}</a>
+    <a href="#/me/bookings" class="${on(/^#\/me|^#\/booking/)}">${icons.cal}Брони</a>
+    <a href="${user ? '#/host' : '#/login'}" class="${on(/^#\/host|^#\/login/)}">${icons.home}${user ? 'Аренда' : 'Войти'}</a>`;
+  if (!user) return;
+  $('#user-btn').onclick = () => { $('#user-menu').hidden = !$('#user-menu').hidden; $('#notif-list').hidden = true; };
+  $('#notif-btn').onclick = async () => {
+    const list = $('#notif-list');
+    $('#user-menu').hidden = true;
+    list.hidden = !list.hidden;
+    if (list.hidden) return;
+    const data = await api.get('/api/notifications');
+    list.innerHTML = data.items.length ? data.items.map((n) => `<a href="${esc(n.link || '#/')}"${n.read ? '' : ' style="font-weight:600"'}>${esc(n.text)}</a>`).join('') : '<div class="small muted" style="padding:10px">Уведомлений пока нет</div>';
+    await api.post('/api/notifications/read');
+    session.unread = 0;
+  };
+  $('#logout').onclick = async () => { await api.post('/api/auth/logout'); session.user = null; location.hash = '#/'; route(); };
+}
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.menu')) for (const el of document.querySelectorAll('.menu-list')) el.hidden = true;
+});
+
+$('#topsearch').addEventListener('submit', (e) => {
+  e.preventDefault();
+  location.hash = `#/search?q=${encodeURIComponent($('#topsearch-q').value.trim())}`;
+});
+
+// Синхронизация: раз в 10 секунд проверяем уведомления. Новое событие (подтверждение,
+// новая заявка, оплата) — показываем и перерисовываем текущую страницу с сервера.
+async function poll() {
+  if (!session.user || document.hidden) return;
+  try {
+    const data = await api.get('/api/notifications');
+    const fresh = data.items.filter((n) => n.id > session.lastNotif && !n.read);
+    session.unread = data.unread;
+    if (session.lastNotif && fresh.length) {
+      for (const n of fresh.slice(0, 2)) toast(n.text, n.link);
+      const typing = document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+      if (!typing && !document.querySelector('.sheet')) route({ silent: true });
+    }
+    session.lastNotif = Math.max(session.lastNotif, data.last_id);
+    renderNav();
+  } catch { /* сеть пропала — попробуем позже */ }
+}
+
+window.addEventListener('hashchange', () => { document.getElementById('modal-root').innerHTML = ''; route(); });
+(async () => {
+  await session.load();
+  if (session.user) {
+    const data = await api.get('/api/notifications').catch(() => null);
+    if (data) { session.lastNotif = data.last_id; session.unread = data.unread; }
+  }
+  await route();
+  setInterval(poll, 10000);
+})();

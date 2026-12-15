@@ -2,100 +2,36 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Лала — ИИ-администратор посуточной аренды</title>
-  <meta name="claude:search" content="Хакатон-прототип для раздела посуточной аренды: гость видит календарь свободных дат с ценой на каждую ночь, спрашивает ИИ-помощника в чате и бронирует; хозяин видит все брони в одном календаре, добавляет брони со звонков, и система не даёт забронировать одни даты дважды. Похоже на мини-Airbnb внутри доски объявлений.">
-  <meta name="description" content="Календарь свободных дат с ценой и ИИ-помощник для посуточной аренды на lalafo. Хакатон-прототип.">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Лала — посуточная аренда</title>
+  <meta name="description" content="Прототип бронирования посуточной аренды для lalafo: календарь, прозрачные цены, без двойных броней. Команда Asman.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
 </head>
 <body>
-  <header class="hero">
-    <div class="wrap hero-grid">
-      <div>
-        <span class="tag">Хакатон · lalafo challenge · кейс 1: посуточная аренда</span>
-        <p class="brand">Лала — ИИ-администратор посуточной аренды</p>
-        <h1>Свободно ли и сколько стоит — видно сразу</h1>
-        <p class="lead">Гость видит календарь свободных дат с ценой на каждую ночь прямо в объявлении. Хозяин ведёт все брони в одном месте. ИИ-помощник Лала отвечает гостям в чате по этому календарю.</p>
-        <ul class="points">
-          <li><b>Гость</b> выбирает даты, сразу видит итог и бронирует в один шаг.</li>
-          <li><b>Хозяин</b> собирает брони с lalafo, звонков и WhatsApp в одном календаре. Двойная бронь невозможна.</li>
-          <li><b>Лала</b> отвечает на «свободно ли с 20 по 22?» только по календарю и предлагает ближайшие свободные даты.</li>
-          <li><b>Без мошенников:</b> заявку подтверждает хозяин, и до подтверждения гость не платит.</li>
-        </ul>
-        <p class="note">Сценарий А: жильё для командировок в Бишкеке. Объявление и брони выдуманы для демо. <span id="mode"></span></p>
-      </div>
-
-      <div class="app">
-        <div class="tabs" role="tablist">
-          <button id="tab-guest" role="tab" aria-selected="true" aria-controls="pane-guest">Я гость</button>
-          <button id="tab-host" role="tab" aria-selected="false" aria-controls="pane-host">Я хозяин</button>
-        </div>
-
-        <section class="pane" id="pane-guest" role="tabpanel">
-          <div>
-            <h2 class="listing-title" id="listing-title">Загрузка…</h2>
-            <small class="muted" id="listing-meta"></small>
-            <div class="cal" id="cal-guest"></div>
-            <div class="legend"><span style="--c:var(--card)">свободно</span><span style="--c:var(--line)">занято</span><span style="--c:var(--blue)">ваши даты</span></div>
-            <div class="summary" id="summary">Выберите дату заезда, потом дату выезда.</div>
-            <form class="row" id="book-form">
-              <input id="guest-name" placeholder="Ваше имя" autocomplete="name" aria-label="Ваше имя" maxlength="80" required>
-              <input id="guest-phone" type="tel" placeholder="+996 555 123 456" autocomplete="tel" aria-label="Телефон" required>
-              <button class="btn" id="book-btn" disabled>Отправить заявку</button>
-            </form>
-            <p class="hint">Хозяин подтвердит заявку, обычно в течение 2 часов. До подтверждения даты держатся за вами. Не переводите предоплату, пока не придёт подтверждение.</p>
-            <p class="toast" id="toast-guest" aria-live="polite"></p>
-          </div>
-
-          <div class="chat">
-            <div class="chat-head">Чат с хозяином <small>Хозяин офлайн · отвечает Лала по календарю</small></div>
-            <div class="messages" id="messages" aria-live="polite"></div>
-            <div class="chips" id="chips"></div>
-            <form class="chat-input" id="chat-form">
-              <input id="chat-text" placeholder="Например: свободно с 20 по 22?" autocomplete="off" aria-label="Сообщение">
-              <button class="btn" aria-label="Отправить">→</button>
-            </form>
-          </div>
-        </section>
-
-        <section class="pane" id="pane-host" role="tabpanel" hidden>
-          <form class="row token" id="token-form" hidden>
-            <input id="host-token" type="password" placeholder="Код хозяина" autocomplete="current-password" aria-label="Код хозяина">
-            <button class="btn">Войти</button>
-          </form>
-          <div>
-            <div class="kpi">
-              <div><b id="kpi-answers">0</b><span>вопросов закрыла Лала</span></div>
-              <div><b id="kpi-nights">0</b><span>ночей занято на 5 недель</span></div>
-              <div><b id="kpi-double">0</b><span>двойных броней</span></div>
-            </div>
-            <div class="cal" id="cal-host"></div>
-            <div class="legend" id="legend-host"></div>
-          </div>
-          <div>
-            <h3>Брони</h3>
-            <div class="bookings" id="bookings"></div>
-            <h3>Добавить бронь со звонка</h3>
-            <form class="add" id="add-form">
-              <input id="add-date" type="date" aria-label="Заезд" required>
-              <input id="add-nights" type="number" min="1" value="2" aria-label="Ночей">
-              <input id="add-name" placeholder="Кто" aria-label="Имя гостя">
-              <button class="btn">Добавить</button>
-            </form>
-            <p class="toast" id="toast-host" aria-live="polite"></p>
-          </div>
-        </section>
-      </div>
+  <header class="topbar">
+    <div class="wrap topbar-in">
+      <a class="logo" href="#/" aria-label="На главную">
+        <span class="logo-mark" aria-hidden="true">Л</span><span>Лала<span class="logo-sub">аренда</span></span>
+      </a>
+      <form class="topsearch" id="topsearch" role="search">
+        <input id="topsearch-q" type="search" placeholder="Район, улица или название" aria-label="Поиск жилья">
+        <button class="btn" aria-label="Найти">Найти</button>
+      </form>
+      <nav class="topnav" id="topnav" aria-label="Основное меню"></nav>
     </div>
   </header>
+  <div class="proto-note">Прототип команды Asman для хакатона lalafo. Не официальный сервис, оплата — симуляция.</div>
 
-  <footer class="wrap foot">
-    Прототип команды хакатона, не официальный продукт lalafo. Объявление и брони выдуманы для демо.
-  </footer>
+  <main id="app" class="wrap" tabindex="-1">
+    <div class="state">Загрузка…</div>
+  </main>
 
-  <script src="config.js"></script>
-  <script type="module" src="js/app.js"></script>
+  <nav class="tabbar" id="tabbar" aria-label="Нижнее меню"></nav>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <div id="modal-root"></div>
+
+  <script type="module" src="/assets/js/main.js"></script>
 </body>
 </html>

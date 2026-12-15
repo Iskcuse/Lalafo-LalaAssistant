@@ -17,3 +17,5 @@ Thumbs.db
 .idea/
 .vscode/
 node_modules/
+tests_e2e/out/
+backend/tests_e2e/out/
