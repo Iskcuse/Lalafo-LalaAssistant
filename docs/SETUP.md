@@ -1,12 +1,8 @@
 # Как запустить проект у себя
 
-## 1. Опубликовать репозиторий (делает один человек)
+## 1. Репозиторий
 
-1. Распакуйте `lala-admin.zip`. Папка `lala-admin` — это и есть репозиторий.
-2. **GitHub Desktop** → File → **Add local repository** → выберите папку `lala-admin`.
-   Desktop скажет, что это ещё не git-репозиторий → нажмите **create a repository** → **Create repository**.
-3. Внизу слева появится первый коммит. Если не появился: введите в Summary `chore: initial commit` → **Commit to main**.
-4. **Publish repository**. Снимите галочку **Keep this code private**: GitHub Pages на бесплатном аккаунте работает только для публичных репозиториев, и жюри нужен доступ к коду.
+Репозиторий: https://github.com/Iskcuse/Lalafo-LalaAssistant. Его уже создал и опубликовал Iskcuse.
 
 ## 2. Пригласить команду
 
@@ -21,7 +17,7 @@
 
 1. Репозиторий → **Settings** → **Pages** → Source: **GitHub Actions**.
 2. Вкладка **Actions** → дождитесь зелёной галочки у «Deploy frontend to GitHub Pages».
-3. Ссылка: `https://<логин>.github.io/lala-admin/`. Без backend страница работает в демо-режиме.
+3. Ссылка: https://iskcuse.github.io/Lalafo-LalaAssistant/. Без backend страница работает в демо-режиме.
 4. Backend: render.com → New → **Blueprint** → этот репозиторий. Сгенерированный `HOST_TOKEN` берите в Environment и передавайте команде только личными сообщениями. После деплоя впишите адрес API в `frontend/config.js`, а адрес Pages — в `ALLOWED_ORIGINS` на Render.
 
 ## 4. IDE
@@ -32,7 +28,7 @@
 - **Дизайнер, питчер, PM:** IDE не нужна. Правьте `docs/` прямо на github.com (иконка карандаша) или в GitHub Desktop.
 
 ### Открыть проект в PyCharm / IntelliJ IDEA
-1. **Open** → корневая папка `lala-admin` (не `backend`).
+1. **Open** → корневая папка `Lalafo-LalaAssistant` (не `backend`).
 2. Интерпретатор: Settings → Project → Python Interpreter → **Add Interpreter** → Virtualenv → New, базовый Python 3.11+, папка `backend/.venv`.
 3. Терминал внутри IDE:
    ```bash
