@@ -1,6 +1,6 @@
 // Точка входа: шапка, маршрутизация по хэшу, опрос уведомлений для синхронизации гостя и хозяина.
 import { api } from './api.js';
-import { $, esc, icons, toast } from './ui.js';
+import { $, demoNotice, esc, icons, toast } from './ui.js';
 import { session } from './session.js';
 import * as search from './views/search.js';
 import * as listing from './views/listing.js';
@@ -62,7 +62,7 @@ export async function route({ silent = false } = {}) {
       return;
     }
   }
-  main.innerHTML = '<div class="state"><h2>Страница не найдена</h2><a class="btn" href="#/">На главную</a></div>';
+  main.innerHTML = '<div class="state"><h2>Этого раздела в демо-версии пока нет</h2><p class="muted">Мы показываем основной сценарий: поиск, бронь, оплата, календарь хозяина.</p><a class="btn" href="#/">На главную</a></div>';
 }
 
 export function renderNav() {
@@ -146,6 +146,15 @@ document.addEventListener('error', (e) => {
   img.dataset.fallback = '1';
   img.src = `/assets/img/${name}.svg`;
 }, true);
+
+// Что-то пошло не так, чего мы не предусмотрели в демо: не пугаем ошибкой, а мягко сообщаем.
+window.addEventListener('unhandledrejection', () => demoNotice());
+window.addEventListener('error', (e) => { if (!(e.target instanceof HTMLElement)) demoNotice(); });
+// Ссылки-заглушки (href="#") в демо ничего не делают — подсказываем.
+document.addEventListener('click', (e) => {
+  const a = e.target.closest && e.target.closest('a[href="#"]:not([data-ob])');
+  if (a && !a.onclick) { e.preventDefault(); demoNotice(); }
+});
 
 window.addEventListener('hashchange', () => { document.getElementById('modal-root').innerHTML = ''; route(); });
 (async () => {

@@ -155,6 +155,9 @@ def search(db: DB, user: OptionalUser, q: str = "", district: str = "", fmt: str
     else:
         results.sort(key=lambda r: (r["available"] is False, -(r["reviews"] or 0)))
     districts = sorted({p.district for p in db.scalars(select(Property))})
+    # Объявления с выключенным бронированием остаются в ленте (это всё ещё объявление lalafo, можно
+    # написать хозяину), но идут в конце списка. sort стабильный — порядок внутри групп сохраняется.
+    results.sort(key=lambda r: not r["booking_enabled"])
     return {"items": results, "districts": districts}
 
 

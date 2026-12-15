@@ -56,11 +56,13 @@ function msgHtml(m, host) {
   }
   if (m.kind === 'payment' && m.payment) {
     const p = m.payment;
-    const actions = !host && p.status === 'requested' ? `<div class="row" style="margin-top:8px"><button class="btn small" data-pay="${p.id}" data-ok="1">Оплатить</button><button class="btn ghost small" data-pay="${p.id}" data-ok="0">Ошибка (тест)</button></div>` : '';
+    const actions = !host && p.status === 'requested' ? `<div class="row" style="margin-top:8px"><button class="btn small" data-pay="${p.id}" data-ok="1">Оплатить</button><button class="btn fail small" data-pay="${p.id}" data-ok="0" title="Симуляция: банк отклонил платёж">Произошла ошибка</button></div>` : '';
     return `<div class="msg ${m.mine ? 'me' : ''}"><div class="pay-card"><div class="row between"><b>Запрос на оплату</b><span class="tag">симуляция</span></div>
       <dl class="kv small" style="margin:6px 0"><dt>Получатель</dt><dd>${esc(p.recipient)}</dd><dt>Бронь</dt><dd>${esc(m.booking ? m.booking.code : '')}</dd><dt>${p.kind === 'deposit' ? 'Залог' : 'Аренда'}</dt><dd><b>${money(p.amount)}</b></dd><dt>Способ</dt><dd>${esc(p.method_label)}</dd>
       <dt>Статус</dt><dd>${{ requested: 'ждёт оплаты', succeeded: 'оплачено', failed: 'не прошла' }[p.status]}</dd></dl>${actions}</div>${t}</div>`;
   }
   const cls = m.kind === 'bot' ? 'bot' : (m.kind === 'system' ? 'system' : (m.mine ? 'me' : ''));
-  return `<div class="msg ${cls}">${esc(m.text)}${m.kind === 'system' ? '' : t}</div>`;
+  // Кто пишет: имя и роль над сообщением (как «Бот · быстрый ответ» у бота).
+  const who = m.author && m.kind === 'text' ? `<span class="who ${m.author.role === 'Хозяин' ? 'host' : 'guest'}">${m.mine ? 'Вы' : esc(m.author.name)} · ${m.author.role.toLowerCase()}</span>` : '';
+  return `<div class="msg ${cls}">${who}${esc(m.text)}${m.kind === 'system' ? '' : t}</div>`;
 }

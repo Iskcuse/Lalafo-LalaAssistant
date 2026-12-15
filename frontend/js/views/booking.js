@@ -4,7 +4,7 @@ import { $, $$, busy, dayOf, esc, fmtDay, hhmm, modal, money, payTag, statusTag,
 import { session } from '../session.js';
 import { calendarHtml } from './listing.js';
 
-const METHOD_HELP = { qr: 'Сканируйте QR в приложении банка', mbank: 'Подтвердите платёж в MBANK', odengi: 'Подтвердите платёж в О!Деньги' };
+const METHOD_HELP = { qr: 'Сканируйте QR в приложении банка', mbank: 'Подтвердите платёж в MBANK', odengi: 'Подтвердите платёж в О!Деньги', visa: 'Введите данные карты на странице банка' };
 
 export async function render(main, id) {
   if (!session.require()) return;
@@ -105,7 +105,7 @@ export async function render(main, id) {
     $('#pay').innerHTML = requested.map((p) => `<div class="pay-card"><div class="row between"><b>Запрос на оплату: ${p.kind === 'deposit' ? 'залог' : 'аренда'}</b><span class="tag">симуляция</span></div>
       <dl class="kv small" style="margin:8px 0"><dt>Получатель</dt><dd>${esc(b.owner.name)}</dd><dt>Бронь</dt><dd>${esc(b.code)}</dd><dt>Сумма</dt><dd><b>${money(p.amount)}</b></dd><dt>Способ</dt><dd>${esc(p.method_label)}</dd></dl>
       <div class="small muted">${esc(METHOD_HELP[p.method] || '')}. В прототипе банк не подключён: выберите результат.</div>
-      <div class="row" style="margin-top:8px"><button class="btn" data-pay="${p.id}" data-ok="1">Оплатить ${money(p.amount)}</button><button class="btn ghost small" data-pay="${p.id}" data-ok="0">Симулировать ошибку</button></div></div>`).join('');
+      <div class="row" style="margin-top:8px"><button class="btn" data-pay="${p.id}" data-ok="1">Оплатить ${money(p.amount)}</button><button class="btn fail small" data-pay="${p.id}" data-ok="0" title="Симуляция: банк отклонил платёж">Произошла ошибка</button></div></div>`).join('');
     $$('[data-pay]').forEach((btn) => { btn.onclick = () => busy(btn, async () => {
       try {
         const res = await api.post(`/api/payments/${btn.dataset.pay}/pay`, { success: btn.dataset.ok === '1' });

@@ -163,6 +163,11 @@ def message_dict(db: Session, m: Message, viewer: User, side: str, now: datetime
             "sender": "bot" if m.kind == "bot" else ("system" if m.sender_id is None else
                                                     ("me" if m.sender_id == viewer.id else "other")),
             "created_at": iso(m.created_at)}
+    if m.sender_id is not None and m.kind in ("text", "booking", "payment"):
+        author = db.get(User, m.sender_id)
+        conv = db.get(Conversation, m.conversation_id)
+        role = "Хозяин" if conv is not None and author is not None and author.id == conv.host_id else "Гость"
+        data["author"] = {"name": author.name if author else "", "role": role}
     if m.booking_id and m.kind in ("booking", "payment"):
         b = db.get(Booking, m.booking_id)
         if b is not None:

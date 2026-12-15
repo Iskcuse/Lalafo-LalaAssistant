@@ -278,7 +278,7 @@ class Payment(TimestampMixin, Base):
     __table_args__ = (
         CheckConstraint("amount > 0", name="ck_payment_amount"),
         CheckConstraint("kind IN ('rental','deposit','refund','deposit_return')", name="ck_payment_kind"),
-        CheckConstraint("method IN ('qr','mbank','odengi','cash','other')", name="ck_payment_method"),
+        CheckConstraint("method IN ('qr','mbank','odengi','visa','cash','other')", name="ck_payment_method"),
         CheckConstraint("status IN ('requested','succeeded','failed')", name="ck_payment_status"),
     )
 

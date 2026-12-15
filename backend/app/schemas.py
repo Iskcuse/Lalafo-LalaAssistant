@@ -87,13 +87,13 @@ class Pay(Strict):
 
 
 class PaymentRequest(Strict):
-    method: str = Field(pattern=r"^(qr|mbank|odengi)$")
+    method: str = Field(pattern=r"^(qr|mbank|odengi|visa)$")
     include_deposit: bool = True
 
 
 class ManualPayment(Strict):
     kind: str = Field(pattern=r"^(rental|deposit|deposit_return|refund)$")
-    method: str = Field(default="cash", pattern=r"^(qr|mbank|odengi|cash|other)$")
+    method: str = Field(default="cash", pattern=r"^(qr|mbank|odengi|visa|cash|other)$")
     amount: int = Field(gt=0, le=10_000_000)
     note: str = Field(default="", max_length=160)
 

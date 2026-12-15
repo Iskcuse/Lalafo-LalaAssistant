@@ -132,3 +132,17 @@ def test_late_checkin_today_until_23(guest, today):
     timeutil.set_now_override(local_at(today, time(23, 10)))
     r = guest.post("/api/listings/3/quote", {"format": "daily", "date": day, "nights": 1, "guests": 1})
     assert r.status_code == 422 and "23:00" in r.json()["detail"]
+
+
+def test_visa_payment_and_disabled_listing_last(guest, host, anon, today):
+    b = guest.post("/api/listings/1/bookings", booking_body(today + D(13))).json()
+    host.post(f"/api/host/bookings/{b['id']}/confirm")
+    r = host.post(f"/api/host/bookings/{b['id']}/payment-request", {"method": "visa", "include_deposit": False})
+    assert r.status_code == 201, r.text
+    p = [x for x in guest.get(f"/api/bookings/{b['id']}").json()["payments"] if x["status"] == "requested"][0]
+    assert p["method_label"] == "Карта VISA"
+    assert guest.post(f"/api/payments/{p['id']}/pay", {"success": True}).status_code == 200
+    # выключенное бронирование: объявление остаётся в ленте, но в конце
+    host.patch("/api/host/properties/1", {"booking_enabled": False})
+    items = anon.get("/api/listings").json()["items"]
+    assert items[-1]["booking_enabled"] is False and items[0]["booking_enabled"] is True

@@ -1,5 +1,7 @@
 // Обращение к backend. Сессия — HttpOnly-cookie; заголовок X-Requested-With защищает от CSRF.
 
+export const DEMO_MSG = 'Демо-версия: эта функция пока недоступна. Попробуйте другое действие';
+
 export class ApiError extends Error {
   constructor(status, data) {
     super((data && data.detail) || (status === 0 ? 'Нет связи с сервером. Проверьте интернет и попробуйте снова' : 'Что-то пошло не так'));
@@ -21,7 +23,13 @@ async function request(method, url, body, extra = {}) {
     throw new ApiError(0, null);
   }
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(res.status, data);
+  if (!res.ok) {
+    // Сбой сервера или адрес, которого нет: в демо честно говорим, что функции пока нет.
+    if (res.status >= 500 || (res.status === 404 && data && /адреса API нет|Неизвестное действие/.test(data.detail || ''))) {
+      throw new ApiError(res.status, { ...(data || {}), detail: DEMO_MSG, demo: true });
+    }
+    throw new ApiError(res.status, data);
+  }
   return data;
 }
 

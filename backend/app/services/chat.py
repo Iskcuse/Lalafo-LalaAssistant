@@ -16,8 +16,8 @@ from ..timeutil import fmt_date, fmt_money, local_today, parse_hhmm, plural, to_
 from .date_parser import detect_intent, parse_dates
 from .notify import notify
 
-PAYMENT_METHOD_RU = {"qr": "QR-код", "mbank": "MBANK", "odengi": "О!Деньги", "cash": "При заселении",
-                     "other": "Другое"}
+PAYMENT_METHOD_RU = {"qr": "QR-код", "mbank": "MBANK", "odengi": "О!Деньги", "visa": "Карта VISA",
+                     "cash": "При заселении", "other": "Другое"}
 
 DEFAULT_TEMPLATES = [
     ("Свободно", "Здравствуйте! Да, на эти даты свободно. Цена — от {price} за сутки. Бронируйте прямо в объявлении."),

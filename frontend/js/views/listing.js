@@ -30,7 +30,7 @@ export function calendarHtml(days, monthStart, months, sel = {}) {
     }
     html += '</div></div>';
   }
-  return `${html}</div><div class="legend"><span><i style="background:#fff"></i>свободно</span><span><i style="background:#f1f2f4"></i>занято</span><span><i style="background:#fdf3e1"></i>ждёт подтверждения хозяина</span><span><i style="background:var(--green)"></i>выбрано сейчас</span>${days.some((x) => x.mine) ? '<span><i class="mine"></i>ваша бронь</span><span><i class="mine_pending"></i>ваша заявка ждёт хозяина</span>' : ''}</div>`;
+  return `${html}</div><div class="legend"><span><i style="background:#fff"></i>свободно</span><span><i class="busy"></i>занято</span><span><i class="wait"></i>ждёт подтверждения хозяина</span><span><i style="background:var(--green)"></i>выбрано сейчас</span>${days.some((x) => x.mine) ? '<span><i class="mine"></i>ваша бронь</span><span><i class="mine_pending"></i>ваша заявка ждёт хозяина</span>' : ''}</div>`;
 }
 
 export async function render(main, id) {
@@ -107,7 +107,7 @@ export async function render(main, id) {
   function drawCalendar() {
     $('#cal').innerHTML = calendarHtml(st.days, monthStart, months, st.format === 'daily' ? { start: st.start, end: st.end } : { start: st.start });
     $('#cal-hint').textContent = st.format === 'daily'
-      ? (!st.start ? 'Выберите день заезда' : (!st.end ? 'Теперь выберите последнюю ночь' : `${fmtDay(st.start)} → ${fmtDay(st.end)}`))
+      ? (!st.start ? 'Выберите день заезда' : (!st.end ? 'Теперь выберите последнюю ночь' : (st.picking ? `${fmtDay(st.start)} → ${fmtDay(st.end)} · 1 ночь. Нужно дольше — нажмите последнюю ночь` : `${fmtDay(st.start)} → ${fmtDay(st.end)}`)))
       : (st.start ? fmtDay(st.start) : 'Выберите день');
     $('#prev').disabled = monthStart <= todayIso.slice(0, 8) + '01';
     $('#next').disabled = monthStart >= addMonth(todayIso.slice(0, 8) + '01', 12 - months);
@@ -216,11 +216,14 @@ export async function render(main, id) {
     if (!b || b.getAttribute('aria-disabled')) return;
     const d = b.dataset.date;
     if (st.format !== 'daily') { st.start = d; st.startTime = null; drawCalendar(); loadSlots(); requestQuote(); return; }
-    if (!st.start || st.end || d <= st.start) { st.start = d; st.end = null; }
+    // Первое нажатие — заезд и сразу 1 ночь; второе — последняя ночь периода (та же дата — остаётся 1 ночь).
+    if (!st.picking || d < st.start) { st.start = d; st.end = addDays(d, 1); st.picking = true; }
+    else if (d === st.start) { st.end = addDays(d, 1); st.picking = false; }
     else {
+      st.picking = false;
       // все ночи между заездом и выбранной должны быть свободны
       const nightsFree = st.days.filter((x) => x.date >= st.start && x.date <= d).every((x) => x.state === 'available');
-      if (nightsFree) st.end = addDays(d, 1); else { toast('Внутри есть занятые ночи. Выберите другие даты'); st.start = d; st.end = null; }
+      if (nightsFree) st.end = addDays(d, 1); else { toast('Внутри есть занятые ночи. Выберите другие даты'); st.start = d; st.end = addDays(d, 1); st.picking = true; }
     }
     drawCalendar(); requestQuote();
   });

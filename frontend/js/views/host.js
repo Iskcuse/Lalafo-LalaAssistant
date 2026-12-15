@@ -52,6 +52,15 @@ export function runAction(b, a, done) {
     } });
     return;
   }
+  // Гость заселяется или бронь закрывается, а аренда не оплачена — переспрашиваем хозяина.
+  if (['check_in', 'complete', 'check_out'].includes(a) && b.payment_status && b.payment_status !== 'PAID' && !b._paidOk) {
+    const left = b.payment_summary ? money(b.payment_summary.remaining) : '';
+    modal(`<h2>Вы уверены?</h2><p>Оплата за аренду ещё не прошла${left ? ` — осталось получить <b>${left}</b>` : ''}.</p>
+      <p class="small muted">Если гость платит наличными, сначала отметьте оплату в брони: «Отметить оплату».</p>
+      <div class="row" style="margin-top:12px"><button class="btn" id="yes">Да, продолжить</button><button class="btn ghost" data-close>Назад</button></div>`,
+    { onOpen: (sh, close) => { $('#yes', sh).onclick = () => { close(); runAction({ ...b, _paidOk: true }, a, done); }; } });
+    return;
+  }
   if (a === 'check_out' && new Date(b.end) > new Date()) {
     modal(`<h2>Гость выехал раньше?</h2><p>Оставшиеся ночи до ${fmtDay(dayOf(b.end))} освободятся в календаре, и их снова смогут забронировать.</p><div class="row"><button class="btn" id="yes">Да, освободить даты</button><button class="btn ghost" data-close>Назад</button></div>`,
       { onOpen: (sh, close) => { $('#yes', sh).onclick = () => busy($('#yes', sh), async () => { try { await post(); close(); } catch (err) { toast(err.message); } }); } });
@@ -341,7 +350,7 @@ export async function renderBooking(main, id) {
   $('#savenote').onclick = () => busy($('#savenote'), async () => { await api.post(`/api/host/bookings/${id}/note`, { text: $('#note').value }); toast('Заметка сохранена'); });
   const payreq = $('#payreq');
   if (payreq) payreq.onclick = () => modal(`<h2>Запрос на оплату</h2><p>Гость увидит запрос в чате и в брони: аренда ${money(ps.remaining)}${b.deposit && b.deposit_status === 'DUE' ? ` и отдельно залог ${money(b.deposit)}` : ''}.</p>
-    <div class="row"><label class="check"><input type="radio" name="m" value="qr" checked>QR-код</label><label class="check"><input type="radio" name="m" value="mbank">MBANK</label><label class="check"><input type="radio" name="m" value="odengi">О!Деньги</label></div>
+    <div class="row"><label class="check"><input type="radio" name="m" value="qr" checked>QR-код</label><label class="check"><input type="radio" name="m" value="mbank">MBANK</label><label class="check"><input type="radio" name="m" value="odengi">О!Деньги</label><label class="check"><input type="radio" name="m" value="visa">Карта VISA</label></div>
     ${b.deposit && b.deposit_status === 'DUE' ? '<label class="check" style="margin-top:8px"><input type="checkbox" id="dep" checked>Запросить залог</label>' : ''}
     <p class="small muted">Симуляция: деньги не списываются, банк не подключён.</p><div class="row"><button class="btn" id="send">Отправить запрос</button><button class="btn ghost" data-close>Отмена</button></div>`,
   { onOpen: (sh, close) => { $('#send', sh).onclick = () => busy($('#send', sh), async () => { try { await api.post(`/api/host/bookings/${id}/payment-request`, { method: $('input[name=m]:checked', sh).value, include_deposit: !!($('#dep', sh) || {}).checked }); close(); toast('Запрос отправлен гостю'); reload(); } catch (err) { toast(err.message); } }); } });
@@ -364,7 +373,7 @@ function paymentSheet(id, kinds, amount, done) {
   modal(`<h2>Отметить оплату</h2><p class="small muted">Деньги, полученные наличными или переводом вне платформы.</p><form id="cf" class="stack">
     <label class="field">Что<select name="kind">${kinds.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
     <label class="field">Сумма, сом<input type="number" name="amount" min="1" value="${amount || ''}" required></label>
-    <label class="field">Способ<select name="method"><option value="cash">Наличные</option><option value="mbank">MBANK</option><option value="odengi">О!Деньги</option><option value="qr">QR</option><option value="other">Другое</option></select></label>
+    <label class="field">Способ<select name="method"><option value="cash">Наличные</option><option value="mbank">MBANK</option><option value="odengi">О!Деньги</option><option value="qr">QR</option><option value="visa">Карта VISA</option><option value="other">Другое</option></select></label>
     <div id="cerr"></div><div class="row"><button class="btn">Сохранить</button><button type="button" class="btn ghost" data-close>Отмена</button></div></form>`,
   { onOpen: (sh, close) => { $('#cf', sh).onsubmit = (e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(e.target)); busy(e.submitter, async () => {
     try { await api.post(`/api/host/bookings/${id}/payments`, { ...d, amount: Number(d.amount) }); close(); toast('Платёж отмечен'); done(); } catch (err) { $('#cerr', sh).innerHTML = `<div class="alert err">${esc(err.message)}</div>`; }

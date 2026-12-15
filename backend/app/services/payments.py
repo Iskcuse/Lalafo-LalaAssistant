@@ -28,7 +28,7 @@ class SimulatedProvider:
         return success
 
 
-PROVIDERS = {method: SimulatedProvider() for method in ("qr", "mbank", "odengi", "cash", "other")}
+PROVIDERS = {method: SimulatedProvider() for method in ("qr", "mbank", "odengi", "visa", "cash", "other")}
 
 
 def paid_amount(booking: Booking, kind: str = "rental") -> int:

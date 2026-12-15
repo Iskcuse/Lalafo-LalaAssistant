@@ -62,6 +62,18 @@ export function toast(text, link) {
   setTimeout(() => el.remove(), 6000);
 }
 
+// Мягкое сообщение «в демо этого нет»: появляется и исчезает само, не чаще раза в 4 секунды.
+let lastDemo = 0;
+export function demoNotice(text = 'Демо-версия: эта функция пока недоступна') {
+  if (Date.now() - lastDemo < 4000) return;
+  lastDemo = Date.now();
+  const el = document.createElement('div');
+  el.className = 'toast demo';
+  el.textContent = text;
+  $('#toasts').append(el);
+  setTimeout(() => el.remove(), 4500);
+}
+
 export function errorBox(err) {
   return `<div class="alert err" role="alert">${esc(err.message || err)}</div>`;
 }
