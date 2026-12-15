@@ -23,6 +23,8 @@
 - [Пакет доказательств проблемы](docs/EVIDENCE.md): скрипты интервью, таблицы, дешёвые тесты
 - [Сценарий живого демо](docs/DEMO_SCRIPT.md)
 
+- [Интерактивный UI/UX-прототип в Figma](https://www.figma.com/design/qOYhxHEyyHOb33lCvP1ylL/lala?node-id=0-1&t=4CUtR3tP2taRGHuE-1 ) — кликабельный сценарий гостя, ИИ-чата и кабинета
+
 ## Структура
 
 ```
