@@ -537,3 +537,11 @@ main > h1:first-child { margin-top: 10px; }
 .modebar .host-link { border: 1px solid var(--line); border-radius: 8px; padding: 0 16px; height: 38px; display: inline-flex; align-items: center; gap: 6px; font-size: 15px; }
 .modebar .host-link:hover { border-color: var(--green); }
 .modebar .host-link.on { border-color: var(--green); background: var(--green-bg); }
+.sim-note { display: grid; gap: 2px; }
+.sim-note b { font-weight: 600; color: var(--ink-2); }
+.site-foot { max-width: 1200px; margin: 0 auto; padding: 18px 16px 90px; color: var(--muted); font-size: 12px; text-align: center; }
+/* шапка помощника: круглые кнопки-иконки, название не наезжает */
+.ai-head .ai-new { width: 34px; height: 34px; padding: 0; display: inline-grid; place-items: center; font-size: 15px; border-radius: 50%; flex: none; }
+.ai-head .ai-new + .ai-new { margin-left: 6px; }
+.ai-head > div { flex: 1 1 auto; overflow: hidden; }
+.ai-head b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

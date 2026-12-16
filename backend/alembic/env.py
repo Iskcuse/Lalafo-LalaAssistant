@@ -1,7 +1,7 @@
 """Миграции Alembic. URL базы — из настроек приложения (DATABASE_URL)."""
+from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-from alembic import context
 from app import models  # noqa: F401  — регистрирует таблицы
 from app.config import settings
 from app.db import Base

@@ -350,7 +350,7 @@ def recheck_watches(db: Session, property_id: int, now: datetime) -> None:
 def _touched(session: Session, flush_context) -> None:
     ids = session.info.setdefault("lala_watch_props", set())
     for obj in list(session.new) + list(session.dirty) + list(session.deleted):
-        if isinstance(obj, (Booking, AvailabilityBlock)) and obj.property_id:
+        if isinstance(obj, Booking | AvailabilityBlock) and obj.property_id:
             ids.add(obj.property_id)
         elif isinstance(obj, Property):
             ids.add(obj.id)

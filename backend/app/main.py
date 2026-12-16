@@ -27,9 +27,8 @@ log = logging.getLogger("lala")
 
 
 def run_migrations() -> None:
-    from alembic.config import Config
-
     from alembic import command
+    from alembic.config import Config
 
     from .config import BASE_DIR
     cfg = Config(str(BASE_DIR / "alembic.ini"))

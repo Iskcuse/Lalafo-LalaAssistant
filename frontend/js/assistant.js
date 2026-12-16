@@ -66,7 +66,7 @@ function settingsView() {
     <h3>Настройки Lala AI</h3>
     <label class="ai-switch"><input type="checkbox" id="ai-train" ${state.training ? 'checked' : ''}><span></span>
       <div><b>Помогать обучать Lala AI</b><small>Ваши вопросы помощнику (только текст — без имени, телефона и аккаунта) помогают команде учить модель понимать людей лучше. Выключите — новые вопросы не будут сохраняться для обучения.</small></div></label>
-    <p class="small muted">История ваших чатов видна только вам и остаётся в «☰ Чаты».</p>
+    <p class="small muted">История ваших чатов видна только вам — её можно открыть кнопкой ☰.</p>
     <button class="btn ghost wide" id="ai-set-back">Готово</button></div>`;
 }
 
@@ -84,8 +84,8 @@ function renderPanel() {
   if (!panel) return;
   const greeting = !state.messages.some((m) => m.text !== DIVIDER) ? bubble({ role: 'assistant', text: `Привет${session.user ? ', ' + session.user.name.split(' ')[0] : ''}! Я Lala AI. Подберу свободное жильё на ваши даты, проверю объявление, подскажу правила и статус брони. А если даты, которые вы смотрели, займут или освободят — напишу сам.` }) : '';
   panel.innerHTML = `
-    <div class="ai-head"><span class="ai-logo">${SPARK}</span><div><b>Lala AI</b><div class="small">${'ИИ-помощник по аренде'}</div></div>
-      ${session.user ? `<button class="ai-new" id="ai-list" title="Все разговоры" aria-label="Все разговоры">☰<span> Чаты</span></button><button class="ai-new" id="ai-new" title="Начать с чистого листа — прошлые сообщения сохранятся" aria-label="Новый чат">✎<span> Новый</span></button><button class="ai-new ai-gear" id="ai-gear" title="Настройки помощника" aria-label="Настройки помощника">⚙</button>` : ''}
+    <div class="ai-head"><span class="ai-logo">${SPARK}</span><div><b>Lala AI</b><div class="small">ИИ-помощник</div></div>
+      ${session.user ? `<button class="ai-new" id="ai-list" title="Все разговоры" aria-label="Все разговоры">☰</button><button class="ai-new" id="ai-new" title="Начать с чистого листа — прошлые сообщения сохранятся" aria-label="Новый чат">✎</button><button class="ai-new ai-gear" id="ai-gear" title="Настройки помощника" aria-label="Настройки помощника">⚙</button>` : ''}
       <button class="ai-x" id="ai-close" aria-label="Закрыть">×</button></div>
     <div class="ai-body" id="ai-body">${state.view === 'settings' ? settingsView() : state.view === 'list' ? chatList() : `${!state.current ? '<div class="ai-past">Прошлый разговор — только просмотр. <button class="linkbtn" id="ai-back">Вернуться к текущему</button></div>' : ''}${state.current ? greeting : ''}${state.messages.map(bubble).join('')}`}${state.busy ? '<div class="ai-msg assistant typing"><span></span><span></span><span></span></div>' : ''}</div>
     ${session.user ? `<div class="ai-chips">${chips().map((c) => `<button class="ai-chip" data-q="${esc(c)}">${esc(c)}</button>`).join('')}</div>

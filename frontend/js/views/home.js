@@ -13,7 +13,7 @@ const CATEGORIES = [
 
 export async function render(main) {
   main.innerHTML = `
-    <div class="sim-note">Демо интеграции: раздел «Посуточная аренда» внутри маркетплейса. Работает только он — остальные категории для наглядности.</div>
+    <div class="sim-note"><b>Прототип для хакатона lalafo. Неофициальный сервис.</b><span>Демо интеграции: раздел «Посуточная аренда» внутри маркетплейса. Работает только он — остальные категории для наглядности.</span></div>
     <section class="hero-rent">
       <div>
         <span class="tag green">Новое на lalafo</span>
