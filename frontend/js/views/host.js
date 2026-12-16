@@ -98,15 +98,15 @@ export async function renderOverview(main) {
   const li = (b, extra = '') => `<li><a href="#/host/bookings/${b.id}">${esc(b.guest)}</a> · ${esc(b.property)}<div class="small muted">${esc(b.when)}${extra}</div></li>`;
   const tile = (title, items, empty, render = li, tone = '') => `<div class="tile"><h3>${title}<span class="${tone}">${items.length}</span></h3>${items.length ? `<ul>${items.slice(0, 5).map((x) => render(x)).join('')}</ul>` : `<div class="small muted">${empty}</div>`}</div>`;
   main.innerHTML = nav('#/host') + `
-    ${o.requests.length ? `<div class="alert warn" style="margin-bottom:12px"><b>${plural(o.requests.length, 'заявка ждёт', 'заявки ждут', 'заявок ждут')} ответа.</b> Неотвеченная заявка истекает через 30 минут, и даты освобождаются.</div>` : ''}
-    ${o.outcome.length ? `<div class="alert warn" style="margin-bottom:12px"><b>${plural(o.outcome.length, 'бронь прошла', 'брони прошли', 'броней прошли')} без отметки.</b> Отметьте, прожил ли гость или не приехал — иначе бронь висит в календаре.</div>` : ''}
+    ${o.requests.length ? `<div class="alert warn attn" style="margin-bottom:12px"><button class="btn small jump" data-jump="tile-req">Показать →</button><div><b>${plural(o.requests.length, 'заявка ждёт', 'заявки ждут', 'заявок ждут')} ответа.</b> Неотвеченная заявка истекает через 30 минут, и даты освобождаются.</div></div>` : ''}
+    ${o.outcome.length ? `<div class="alert warn attn" style="margin-bottom:12px"><button class="btn small jump" data-jump="tile-out">Показать →</button><div><b>${plural(o.outcome.length, 'бронь прошла', 'брони прошли', 'броней прошли')} без отметки.</b> Отметьте, прожил ли гость или не приехал — иначе бронь висит в календаре.</div></div>` : ''}
     ${o.disputes.length ? `<div class="alert err" style="margin-bottom:12px"><b>Гость оспаривает бронь:</b> ${o.disputes.map((b) => `<a href="#/host/bookings/${b.id}">${esc(b.code)}</a>`).join(', ')}. Выплата заморожена до решения поддержки.</div>` : ''}
     ${o.unanswered_chats ? '<div class="alert info" style="margin-bottom:12px">Гость просит ответить лично в чате. <a href="#/chat">Открыть чаты</a></div>' : ''}
     <div class="row" style="margin-bottom:14px"><button class="btn" id="q-add">Добавить бронь</button><button class="btn ghost" id="q-block">Закрыть даты</button><a class="btn ghost" href="#/host/calendar">Посмотреть календарь</a></div>
     <div class="tiles">
-      <div class="tile"><h3>Новые заявки<span>${o.requests.length}</span></h3>${o.requests.length ? `<ul>${o.requests.map((b) => `<li><a href="#/host/bookings/${b.id}"><b>${esc(b.guest)}</b></a> · ${esc(b.property)}<div class="small muted">${esc(b.when)} · ${money(b.total)}</div>
+      <div class="tile" id="tile-req"><h3>Новые заявки<span>${o.requests.length}</span></h3>${o.requests.length ? `<ul>${o.requests.map((b) => `<li><a href="#/host/bookings/${b.id}"><b>${esc(b.guest)}</b></a> · ${esc(b.property)}<div class="small muted">${esc(b.when)} · ${money(b.total)}</div>
         <div class="row" style="margin-top:6px"><button class="btn small" data-confirm="${b.id}">Подтвердить</button><a class="btn ghost small" href="#/host/bookings/${b.id}">Подробнее</a></div></li>`).join('')}</ul>` : '<div class="small muted">Новых заявок нет</div>'}</div>
-      ${o.outcome.length ? `<div class="tile"><h3>Отметьте итог<span class="warn-text">${o.outcome.length}</span></h3><ul>${o.outcome.slice(0, 5).map((b) => `<li><a href="#/host/bookings/${b.id}"><b>${esc(b.guest)}</b></a> · ${esc(b.property)}<div class="small muted">${esc(b.when)}</div>
+      ${o.outcome.length ? `<div class="tile" id="tile-out"><h3>Отметьте итог<span class="warn-text">${o.outcome.length}</span></h3><ul>${o.outcome.slice(0, 5).map((b) => `<li><a href="#/host/bookings/${b.id}"><b>${esc(b.guest)}</b></a> · ${esc(b.property)}<div class="small muted">${esc(b.when)}</div>
         <div class="row" style="margin-top:6px"><button class="btn small" data-out="${b.id}" data-a="complete">Прожил</button><button class="btn ghost small" data-out="${b.id}" data-a="no_show">Не приехал</button></div></li>`).join('')}</ul></div>` : ''}
       ${tile('Заезды сегодня', o.checkins, 'Сегодня никто не заезжает')}
       ${tile('Выезды сегодня', o.checkouts, 'Сегодня никто не выезжает')}
@@ -116,6 +116,13 @@ export async function renderOverview(main) {
       <div class="tile"><h3>Получено за месяц</h3><div class="n">${money(o.revenue_month)}</div><div class="small muted">Аренда без залогов, с учётом возвратов</div></div>
       <div class="tile"><h3>Отмены за год</h3><div class="n ${o.host_cancellations ? 'warn-text' : ''}">${o.host_cancellations}</div><div class="small muted">Гости видят это число в ваших объявлениях</div></div>
     </div>`;
+  // «Показать →»: прокрутить к блоку, который требует внимания, и подсветить его на пару секунд
+  $$('[data-jump]').forEach((btn) => { btn.onclick = () => {
+    const el = document.getElementById(btn.dataset.jump);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.remove('flash-tile'); void el.offsetWidth; el.classList.add('flash-tile');
+  }; });
   $$('[data-out]').forEach((btn) => { btn.onclick = () => { const b = o.outcome.find((x) => String(x.id) === btn.dataset.out); runAction({ ...b, start: new Date(0).toISOString(), end: new Date(0).toISOString() }, btn.dataset.a, () => renderOverview(main)); }; });
   $$('[data-confirm]').forEach((b) => { b.onclick = () => busy(b, async () => { try { await api.post(`/api/host/bookings/${b.dataset.confirm}/confirm`); toast('Бронь подтверждена'); renderOverview(main); } catch (err) { toast(err.message); } }); });
   const props = await api.get('/api/host/properties');

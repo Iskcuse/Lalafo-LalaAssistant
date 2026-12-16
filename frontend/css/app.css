@@ -545,3 +545,13 @@ main > h1:first-child { margin-top: 10px; }
 .ai-head .ai-new + .ai-new { margin-left: 6px; }
 .ai-head > div { flex: 1 1 auto; overflow: hidden; }
 .ai-head b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.alert.attn { display: flex; align-items: center; gap: 12px; }
+.alert.attn .jump { flex: none; }
+.flash-tile { animation: flashTile 2.4s ease; }
+@keyframes flashTile { 0%, 60% { box-shadow: 0 0 0 3px var(--green), 0 8px 24px rgba(25,164,99,.25); } 100% { box-shadow: none; } }
+/* «Кабинет хозяина» — того же размера, что «+ Сдать жильё» */
+.modebar .host-link { height: 42px; padding: 0 16px; font-size: 15px; font-weight: 600; border-radius: 8px; }
+.modebar-in { height: 54px; }
+.post-page { max-width: 760px; }
+.post-steps { display: grid; gap: 10px; padding-left: 20px; margin: 16px 0; }
+.post-steps li { padding-left: 4px; }

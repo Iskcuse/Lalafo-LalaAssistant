@@ -4,7 +4,8 @@ import os
 import tempfile
 
 _tmp = tempfile.mkdtemp()
-os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", f"sqlite:///{_tmp}/test.db")
+# В CI для SQLite переменная задана, но пустая — тогда тоже берём временный SQLite.
+os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL") or f"sqlite:///{_tmp}/test.db"
 os.environ.setdefault("WRITE_RATE_PER_MINUTE", "100000")
 os.environ.setdefault("EXPIRE_EVERY_SECONDS", "3600")
 

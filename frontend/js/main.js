@@ -25,6 +25,7 @@ const routes = [
   [/^#\/chat\/?(\d+)?/, chat.render],
   [/^#\/login/, auth.render],
   [/^#\/admin/, admin.render],
+  [/^#\/post/, home.renderPost],
   [/^#\/host\/calendar/, host.renderCalendar],
   [/^#\/host\/bookings\/(\d+)/, host.renderBooking],
   [/^#\/host\/bookings/, host.renderBookings],
@@ -89,7 +90,7 @@ export function renderNav() {
         <a href="#/host">Кабинет хозяина</a><button id="logout">Выйти</button>
       </div>
     </div>
-    <a class="btn post-btn" href="#/host/properties">+ Сдать жильё</a>` : '<a class="btn ghost" href="#/login">Войти</a><a class="btn post-btn" href="#/login?next=%23%2Fhost">+ Сдать жильё</a>';
+    <a class="btn post-btn" href="#/post">+ Сдать жильё</a>` : '<a class="btn ghost" href="#/login">Войти</a><a class="btn post-btn" href="#/post">+ Сдать жильё</a>';
   // Главная навигация: всегда видна под шапкой, активный раздел подчёркнут.
   const hh = location.hash || '#/';
   const mode = (re) => (re.test(hh) ? 'on' : '');

@@ -264,3 +264,11 @@ def test_training_toggle_controls_what_is_stored(guest, _app):
     _ask(guest, "сколько стоит квартира")
     assert stored() == before
     assert "сейчас выключено" in _ask(guest, "как выклюить обучени")
+
+
+def test_open_listing_context(guest):
+    free = guest.post("/api/assistant/messages", {"text": "Я открыл вкладку - проверь что свободно", "listing_id": 1})
+    text = free.json()["reply"]["text"]
+    assert "что свободно" in text and "сегодня" in text
+    about = guest.post("/api/assistant/messages", {"text": "расскажи про эту квартиру", "listing_id": 1}).json()
+    assert "Ночь —" in about["reply"]["text"] and "Хозяин" in about["reply"]["text"]

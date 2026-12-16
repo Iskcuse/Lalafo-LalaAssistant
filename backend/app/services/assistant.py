@@ -536,7 +536,7 @@ INTENT_RU = {"greet": "приветствие", "help": "что умеешь", "
              "address": "адрес", "deposit": "залог", "cancel": "отмена и перенос", "discount": "скидки",
              "my_bookings": "мои брони", "watch": "следить за датами", "payment": "оплата",
              "human": "позвать хозяина", "host_today": "сводка хозяина", "how_calendar": "как пользоваться календарём",
-             "about_ai": "о помощнике", "complaint_ai": "недоволен помощником", "privacy": "обучение и данные", "secrets": "секреты", "offtopic": "не про аренду", "gibberish": "случайный набор",
+             "about_ai": "о помощнике", "complaint_ai": "недоволен помощником", "privacy": "обучение и данные", "listing_info": "об этом жилье", "secrets": "секреты", "offtopic": "не про аренду", "gibberish": "случайный набор",
              "other": "не понял"}
 HELLO = ("Привет! Я Lala AI. Подберу свободное жильё на ваши даты, проверю объявление, расскажу правила, залог и "
          "условия отмены, покажу статус ваших броней и напишу сам, если даты освободятся или их займут. "
@@ -648,6 +648,55 @@ def understand(text: str, listing: Listing | None, now: datetime) -> dict:
     return ent
 
 
+def _weekend(today: date) -> date:
+    """Ближайшая пятница (если сегодня пт или сб — эта же неделя)."""
+    return today + timedelta(days=(4 - today.weekday()) % 7)
+
+
+def _free_overview(db: Session, user: User, listing: Listing, now: datetime) -> str:
+    """«Проверь, что свободно» в открытом объявлении: сегодня, ближайшие ночи и выходные — с ценой."""
+    prop = listing.property
+    today = local_today(now)
+    lines = [f"«{prop.name}» — что свободно:"]
+    r = tool_check(db, user, now, {"listing_id": listing.id, "check_in": today.isoformat(), "nights": 1, "guests": 1})
+    lines.append(f"• сегодня: {'свободно, ' + fmt_money(r['total']) + ' (заезд до 23:00)' if r['available'] else 'занято'}")
+    fri = _weekend(today)
+    if fri > today:
+        w = tool_check(db, user, now, {"listing_id": listing.id, "check_in": fri.isoformat(), "nights": 2, "guests": 1})
+        lines.append(f"• выходные {_period(fri, 2)}: {'свободно, ' + fmt_money(w['total']) if w['available'] else 'заняты'}")
+    alts = av.alternative_dates(db, prop, "daily", today + timedelta(days=1), 1, now)
+    if alts:
+        lines.append("• ближайшие свободные ночи: " + ", ".join(fmt_date(d) for d in alts))
+    lines.append("Напишите свои даты — например, «с 20 по 22», — посчитаю точную сумму. Или отметьте ночи в календаре: "
+                 "«Даты и цена» в меню слева.")
+    return "\n".join(lines)
+
+
+def _about_listing(db: Session, listing: Listing, now: datetime) -> str:
+    """Короткая справка по открытому объявлению — только из данных объявления."""
+    from sqlalchemy import func as sfunc
+
+    from ..models import Review
+    from ..serializers import AMENITY_RU
+    from .bookings import CANCELLATION, host_cancellations
+    p = listing.property
+    n, avg = db.execute(select(sfunc.count(Review.id), sfunc.avg(Review.rating))
+                        .where(Review.property_id == p.id)).one()
+    parts = [f"«{p.name}» — {p.district}, {p.city}.",
+             f"{p.rooms} комн., до {p.capacity} гостей" + (f", {p.area_m2} м²" if p.area_m2 else "") + ".",
+             f"Ночь — {fmt_money(p.price_daily)}" + (f", пт и сб — {fmt_money(p.price_weekend)}" if p.price_weekend else "")
+             + (f", залог {fmt_money(p.deposit)}" if p.deposit else "") + "."]
+    if p.amenities:
+        parts.append("Есть: " + ", ".join(AMENITY_RU.get(a, a) for a in p.amenities[:7]) + ".")
+    parts.append(f"Заезд с {p.checkin_time}, выезд до {p.checkout_time}. {CANCELLATION[p.cancellation_policy][2]}.")
+    if n:
+        parts.append(f"Рейтинг {float(avg):.1f} из 5 (отзывов: {n}) — пишут только гости, которые жили здесь по брони.")
+    canc = host_cancellations(db, p.owner_id, now)
+    parts.append("Хозяин не отменял брони за год." if not canc else f"Хозяин отменил броней за год: {canc}.")
+    parts.append("Спросите «свободно ли с 20 по 22» — проверю даты и посчитаю сумму.")
+    return " ".join(parts)
+
+
 def _need_listing(what: str) -> str:
     return (f"Про какое жильё рассказать {what}? Откройте объявление и спросите меня там — "
             "я отвечу по его данным. Или напишите даты и район, и я подберу варианты.")
@@ -669,6 +718,10 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
     if intent == "secrets":
         return ("Я — ИИ-помощник Lala, обученный на вопросах об аренде. Ключи, пароли и внутренние настройки не "
                 "раскрываю — так мы защищаем ваши данные. Давайте вернёмся к аренде: что подобрать?")
+    if intent == "listing_info":
+        if listing is None:
+            return _need_listing("подробнее")
+        return _about_listing(db, listing, now)
     if intent == "privacy":
         state = "сейчас включено" if user.ai_training else "сейчас выключено"
         return ("Обучение на ваших вопросах " + state + ". Переключить: в окне Lala AI нажмите ⚙ (настройки) → "
@@ -750,10 +803,7 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
         return f"Слежу за {_period(w.start_date, w.nights)} в «{prop.name}». Как только освободится — напишу."
     if intent == "availability" or (intent == "price" and parsed.found):
         if not parsed.found:
-            alts = av.alternative_dates(db, prop, "daily", local_today(now) + timedelta(days=1), 1, now)
-            near = ", ".join(fmt_date(d) for d in alts) if alts else ""
-            return ("На какие даты? Напишите, например, «с 20 по 22» — посчитаю точную сумму."
-                    + (f" Ближайшие свободные ночи: {near}." if near else ""))
+            return _free_overview(db, user, listing, now)
         r = tool_check(db, user, now, {"listing_id": listing.id, "check_in": parsed.check_in.isoformat(),
                                        "nights": nights, "guests": guests})
         period = _period(parsed.check_in, nights)
