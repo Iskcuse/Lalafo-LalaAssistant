@@ -89,6 +89,10 @@ async def security_headers(request: Request, call_next):
     response.headers["Referrer-Policy"] = "same-origin"
     if request.url.path.startswith("/api"):
         response.headers["Cache-Control"] = "no-store"
+    elif "Cache-Control" not in response.headers:
+        # Интерфейс: браузер каждый раз сверяет версию (ETag), поэтому после деплоя
+        # сразу видно новое, а неизменённые файлы приходят как 304 без повторной загрузки.
+        response.headers["Cache-Control"] = "no-cache"
     return response
 
 
