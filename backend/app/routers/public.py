@@ -214,7 +214,7 @@ def listing_slots(listing_id: int, day: date, db: DB):
 
 
 @router.post("/listings/{listing_id}/quote")
-def listing_quote(listing_id: int, body: Stay, db: DB):
+def listing_quote(listing_id: int, body: Stay, db: DB, user: OptionalUser):
     """Цена и доступность выбранного периода. Это единственный источник цены для интерфейса."""
     listing = _listing(db, listing_id)
     prop, now = listing.property, utcnow()
@@ -230,6 +230,11 @@ def listing_quote(listing_id: int, body: Stay, db: DB):
         err = bsvc.conflict_error(db, prop, req, busy, now)
         result |= {"alternatives": err.extra["alternatives"],
                    "alternative_properties": err.extra["alternative_properties"]}
+    if user is not None and req.format == "daily" and prop.owner_id != user.id:
+        # Lala AI запоминает даты, которые гость смотрел: если их займут или освободят — подскажет.
+        from ..services.assistant import add_watch
+        add_watch(db, user, listing, req.day, req.nights, req.guests, True, now)
+        db.commit()
     return result
 
 

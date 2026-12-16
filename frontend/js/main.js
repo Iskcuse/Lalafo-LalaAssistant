@@ -3,6 +3,7 @@ import { api } from './api.js';
 import { $, demoNotice, esc, icons, toast } from './ui.js';
 import { session } from './session.js';
 import * as search from './views/search.js';
+import * as home from './views/home.js';
 import * as listing from './views/listing.js';
 import * as checkout from './views/checkout.js';
 import * as booking from './views/booking.js';
@@ -11,10 +12,11 @@ import * as chat from './views/chat.js';
 import * as auth from './views/auth.js';
 import * as host from './views/host.js';
 import * as admin from './views/admin.js';
+import { mountAssistant, refreshAssistant } from './assistant.js';
 
 const routes = [
-  [/^#?\/?$/, search.render],
-  [/^#\/search/, search.render],
+  [/^#?\/?$/, home.render],
+  [/^#\/(rent|search)/, search.render],
   [/^#\/l\/(\d+)/, listing.render],
   [/^#\/checkout\/(\d+)/, checkout.render],
   [/^#\/booking\/(\d+)/, booking.render],
@@ -34,11 +36,15 @@ const routes = [
 
 let current = { hash: null, cleanup: null };
 
+let assistantUser;
 export async function route({ silent = false } = {}) {
   const hash = location.hash || '#/';
+  const uid = session.user ? session.user.id : null;
+  if (assistantUser !== undefined && uid !== assistantUser) refreshAssistant();  // вошли или вышли
+  assistantUser = uid;
   const main = $('#app');
   if (!silent) {
-    if (current.hash && current.hash.startsWith('#/search') || current.hash === '#/') {
+    if (current.hash && /^#\/(rent|search)/.test(current.hash) || current.hash === '#/') {
       sessionStorage.setItem(`scroll:${current.hash}`, String(window.scrollY));
     }
     main.innerHTML = '<div class="state">Загрузка…</div>';
@@ -70,12 +76,9 @@ export function renderNav() {
   const unread = session.unread;
   const bell = `<a class="navlink" href="#/me/bookings" title="Уведомления" id="bell">${icons.bell}${unread ? `<span class="badge">${unread}</span>` : ''}</a>`;
   $('#topnav').innerHTML = user ? `
-    <a class="navlink" href="#/favorites">Избранное</a>
-    <a class="navlink" href="#/chat">Чаты</a>
-    <a class="navlink" href="#/me/bookings">Мои бронирования</a>
-    <a class="navlink" href="#/host">Управление арендой</a>
+    <a class="navlink icon-only" href="#/favorites" title="Избранное" aria-label="Избранное">${icons.heart.replace('#1d2430', 'currentColor')}</a>
     <div class="menu">
-      <button class="navlink" id="notif-btn" aria-haspopup="true">${icons.bell}${unread ? `<span class="badge">${unread}</span>` : ''}</button>
+      <button class="navlink" id="notif-btn" aria-haspopup="true" aria-label="Уведомления">${icons.bell}${unread ? `<span class="badge">${unread}</span>` : ''}</button>
       <div class="menu-list" id="notif-list" hidden></div>
     </div>
     <div class="menu">
@@ -83,14 +86,28 @@ export function renderNav() {
       <div class="menu-list" id="user-menu" hidden>
         <div class="small muted" style="padding:8px 12px">${esc(user.email)}</div>
         <a href="#/me/bookings">Мои бронирования</a><a href="#/favorites">Избранное</a><a href="#/chat">Чаты</a>
-        <a href="#/host">Управление арендой</a><button id="logout">Выйти</button>
+        <a href="#/host">Кабинет хозяина</a><button id="logout">Выйти</button>
       </div>
-    </div>` : '<a class="btn" href="#/login">Войти</a>';
+    </div>
+    <a class="btn post-btn" href="#/host/properties">+ Сдать жильё</a>` : '<a class="btn ghost" href="#/login">Войти</a><a class="btn post-btn" href="#/login?next=%23%2Fhost">+ Сдать жильё</a>';
+  // Главная навигация: всегда видна под шапкой, активный раздел подчёркнут.
+  const hh = location.hash || '#/';
+  const mode = (re) => (re.test(hh) ? 'on' : '');
+  $('#modebar').innerHTML = `<div class="wrap modebar-in">
+    <a href="#/" class="${mode(/^#?\/?$/)}">Все объявления</a>
+    <a href="#/rent" class="${mode(/^#\/(rent|search|l\/|checkout)/)}">🔑 Снять жильё</a>
+    <a href="#/me/bookings" class="${mode(/^#\/(me\/bookings|booking\/)/)}">📅 Мои брони</a>
+    <a href="#/chat" class="${mode(/^#\/chat/)}">💬 Чаты${unread ? ` <span class="badge-inline">${unread}</span>` : ''}</a>
+    <a href="#/favorites" class="${mode(/^#\/favorites/)}">♡ Избранное</a>
+    <span class="grow"></span>
+    <a href="#/host" class="host-link ${mode(/^#\/host/)}">🏠 Кабинет хозяина</a>
+  </div>`;
+  document.getElementById('app').classList.toggle('host-layout', /^#\/host/.test(hh));
   void bell;
   const h = location.hash;
   const on = (re) => (re.test(h) ? 'on' : '');
   $('#tabbar').innerHTML = `
-    <a href="#/" class="${on(/^#?\/?$|^#\/search|^#\/l\//)}">${icons.search}Поиск</a>
+    <a href="#/rent" class="${on(/^#?\/?$|^#\/(rent|search)|^#\/l\//)}">${icons.search}Снять</a>
     <a href="#/favorites" class="${on(/^#\/favorites/)}">${icons.heart.replace('#1d2430', 'currentColor')}Избранное</a>
     <a href="#/chat" class="${on(/^#\/chat/)}">${icons.chat}Чаты${unread ? '<span class="badge" style="right:22%">' + unread + '</span>' : ''}</a>
     <a href="#/me/bookings" class="${on(/^#\/me|^#\/booking/)}">${icons.cal}Брони</a>
@@ -116,7 +133,7 @@ document.addEventListener('click', (e) => {
 
 $('#topsearch').addEventListener('submit', (e) => {
   e.preventDefault();
-  location.hash = `#/search?q=${encodeURIComponent($('#topsearch-q').value.trim())}`;
+  location.hash = `#/rent?q=${encodeURIComponent($('#topsearch-q').value.trim())}`;
 });
 
 // Синхронизация: раз в 10 секунд проверяем уведомления. Новое событие (подтверждение,
@@ -165,4 +182,5 @@ window.addEventListener('hashchange', () => { document.getElementById('modal-roo
   }
   await route();
   setInterval(poll, 10000);
+  mountAssistant();
 })();

@@ -17,8 +17,9 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .db import SessionLocal
-from .routers import admin, guest, host, public
+from .routers import admin, assistant, guest, host, public
 from .security import limit_writes, require_csrf_header
+from .services.assistant import install_hooks
 from .services.bookings import BookingError, auto_close, expire_pending
 from .timeutil import utcnow
 
@@ -68,6 +69,8 @@ async def lifespan(app: FastAPI):
         await task
 
 
+install_hooks()  # Lala AI: следит за датами при любом изменении броней
+
 app = FastAPI(title="Lala — бронирование посуточной аренды", version="2.0.0", lifespan=lifespan,
               dependencies=[Depends(require_csrf_header), Depends(limit_writes)],
               docs_url="/docs", redoc_url=None)
@@ -115,6 +118,7 @@ app.include_router(public.router)
 app.include_router(guest.router)
 app.include_router(host.router)
 app.include_router(admin.router)
+app.include_router(assistant.router)
 
 
 @app.api_route("/api/{path:path}", methods=["GET", "POST", "PATCH", "DELETE"], include_in_schema=False)

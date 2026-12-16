@@ -1,0 +1,162 @@
+"""Lala AI: события, слежение за датами, базовый режим и режим нейросети (с подменённым API)."""
+from dataclasses import replace
+
+import httpx
+import pytest
+from conftest import D, booking_body
+
+from app.config import settings
+from app.services import assistant as ai
+
+
+def _feed(api):
+    return api.get("/api/assistant").json()
+
+
+def _events(api):
+    return [m for m in _feed(api)["messages"] if m["role"] == "event"]
+
+
+def _ask(api, text, listing_id=None):
+    r = api.post("/api/assistant/messages", {"text": text, "listing_id": listing_id})
+    assert r.status_code == 200, r.text
+    return r.json()["reply"]["text"]
+
+
+def test_basic_mode_finds_free_listings_and_checks_dates(guest, today):
+    assert _feed(guest)["mode"] == "ml"  # своя обученная модель, без ключа
+    d = today + D(30)
+    text = _ask(guest, f"найди квартиру с {d.day}.{d.month:02d} на 2 ночи")
+    assert "#/l/" in text and "сом" in text
+    text = _ask(guest, f"свободно ли с {d.day}.{d.month:02d} на 2 ночи?", listing_id=1)
+    assert "свободно" in text and "сом" in text
+    assert "правил" in _ask(guest, "какие правила?", listing_id=1).lower()
+
+
+def test_my_bookings_status(guest, today):
+    b = guest.post("/api/listings/1/bookings", booking_body(today + D(30))).json()
+    text = _ask(guest, "где моя бронь?")
+    assert f"#/booking/{b['id']}" in text and "хозяин ответит до" in text
+
+
+def test_rejection_event_suggests_alternatives(guest, host, today):
+    b = guest.post("/api/listings/1/bookings", booking_body(today + D(30))).json()
+    host.post(f"/api/host/bookings/{b['id']}/reject", {"reason": "ремонт"})
+    ev = _events(guest)
+    assert any("свободно" in e["text"] and e["links"] for e in ev), ev
+    assert _feed(guest)["unread"] >= 1
+    guest.post("/api/assistant/read")
+    assert _feed(guest)["unread"] == 0
+
+
+def test_viewed_dates_taken_then_freed(_app, guest, host, today):
+    from conftest import new_user
+    day = (today + D(30)).isoformat()
+    # гость посмотрел цену на даты → помощник следит
+    q = guest.post("/api/listings/1/quote", {"format": "daily", "date": day, "nights": 2, "guests": 1})
+    assert q.json()["available"]
+    other = new_user(_app, "other@demo.kg")
+    b = other.post("/api/listings/1/bookings", booking_body(today + D(30))).json()
+    taken = [e for e in _events(guest) if "заняли" in e["text"]]
+    assert taken, _events(guest)
+    host.post(f"/api/host/bookings/{b['id']}/reject", {"reason": "занято"})
+    assert any("Освободились" in e["text"] for e in _events(guest))
+
+
+def test_own_booking_does_not_trigger_taken_event(guest, today):
+    day = (today + D(30)).isoformat()
+    guest.post("/api/listings/1/quote", {"format": "daily", "date": day, "nights": 2, "guests": 1})
+    guest.post("/api/listings/1/bookings", booking_body(today + D(30)))
+    assert not [e for e in _events(guest) if "заняли" in e["text"]]
+
+
+def test_explicit_watch(guest, host, today):
+    r = guest.post("/api/assistant/watches", {"listing_id": 1, "date": (today + D(20)).isoformat(), "nights": 1})
+    assert r.status_code == 201 and r.json()["state"] == "busy"  # в демо-данных эти даты закрыты хозяином
+    assert guest.get("/api/assistant/watches").json()["items"]
+    from app.db import SessionLocal
+    from app.models import AvailabilityBlock
+    with SessionLocal() as db:
+        block_id = db.query(AvailabilityBlock.id).filter(AvailabilityBlock.property_id == 1).scalar()
+    assert host.delete(f"/api/host/blocks/{block_id}").status_code == 200
+    assert any("Освободились" in e["text"] for e in _events(guest))
+
+
+@pytest.fixture
+def fake_ai(monkeypatch):
+    monkeypatch.setattr(ai, "settings", replace(settings, ai_api_key="test-key", ai_provider="anthropic",
+                                                ai_model="test-model"))
+    calls = []
+
+    def post(url, headers=None, json=None, timeout=None):
+        calls.append(json)
+        req = httpx.Request("POST", url)
+        if len(calls) == 1:  # модель просит инструмент
+            body = {"content": [{"type": "tool_use", "id": "t1", "name": "search_free_listings",
+                                 "input": {"query": "центр", "nights": 2}}], "stop_reason": "tool_use"}
+        else:  # и отвечает по его результату
+            result = json["messages"][-1]["content"][0]["content"]
+            assert "results" in result
+            body = {"content": [{"type": "text", "text": "Нашла вариант в центре: #/l/1"}], "stop_reason": "end_turn"}
+        return httpx.Response(200, json=body, request=req)
+
+    monkeypatch.setattr(httpx, "post", post)
+    return calls
+
+
+def test_ai_mode_uses_tools(guest, fake_ai):
+    assert _ask(guest, "Хочу что-нибудь в центре на пару ночей") == "Нашла вариант в центре: #/l/1"
+    assert len(fake_ai) == 2
+    assert fake_ai[0]["tools"] and "ТОЛЬКО из инструментов" in fake_ai[0]["system"]
+
+
+def test_ai_failure_falls_back_to_basic(guest, monkeypatch):
+    monkeypatch.setattr(ai, "settings", replace(settings, ai_api_key="bad", ai_provider="openai", ai_model="x"))
+
+    def boom(*a, **k):
+        raise httpx.ConnectError("нет сети")
+    monkeypatch.setattr(httpx, "post", boom)
+    text = _ask(guest, "привет")
+    assert "Lala AI" in text
+
+
+def test_openai_compatible_provider(guest, monkeypatch):
+    monkeypatch.setattr(ai, "settings", replace(settings, ai_api_key="k", ai_provider="openai", ai_model="m",
+                                                ai_base_url="https://example.invalid/v1"))
+    seen = []
+
+    def post(url, headers=None, json=None, timeout=None):
+        seen.append(url)
+        req = httpx.Request("POST", url)
+        if len(seen) == 1:
+            msg = {"content": None, "tool_calls": [{"id": "c1", "type": "function",
+                                                    "function": {"name": "my_bookings", "arguments": "{}"}}]}
+        else:
+            assert json["messages"][-1]["role"] == "tool"
+            msg = {"content": "У вас пока нет броней."}
+        return httpx.Response(200, json={"choices": [{"message": msg}]}, request=req)
+    monkeypatch.setattr(httpx, "post", post)
+    assert _ask(guest, "мои брони?") == "У вас пока нет броней."
+    assert seen[0] == "https://example.invalid/v1/chat/completions"
+
+
+def test_requires_login_and_rate_limit(anon, guest):
+    assert anon.get("/api/assistant").status_code == 401
+    ai_router = __import__("app.routers.assistant", fromlist=["_ask_limit"])
+    ai_router._ask_limit.reset()
+    codes = [guest.post("/api/assistant/messages", {"text": "привет"}).status_code for _ in range(22)]
+    assert codes[0] == 200 and codes[-1] == 429
+    ai_router._ask_limit.reset()
+
+
+def test_own_ml_model_quality_and_answers(guest):
+    from app.ml.model import info, predict
+    meta = info()
+    assert meta["test_accuracy"] >= 0.8 and meta["phrases"] >= 500
+    # фразы, которых нет в обучающих данных: с опечатками, разговорные, на кыргызском
+    assert predict("скока за сутки квартирка")[0] == "price"
+    assert predict("а можно с собачкой")[0] == "rules"
+    assert predict("где моя бронька")[0] == "my_bookings"
+    assert predict("батир барбы")[0] in ("search", "availability")
+    r = guest.post("/api/assistant/messages", {"text": "скока за сутки квартирка", "listing_id": 1}).json()["reply"]
+    assert r["meta"]["intent"] == "цена" and "сом" in r["text"]

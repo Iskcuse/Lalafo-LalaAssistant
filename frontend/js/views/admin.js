@@ -18,7 +18,7 @@ export async function render(main) {
   }
   main.innerHTML = `<div style="max-width:720px;margin:0 auto" class="stack">
     <div class="row between"><h1 style="margin:0">Пульт демо-стенда</h1><button class="btn ghost small" id="out">Выйти из пульта</button></div>
-    <p class="small muted">Видят только те, у кого есть код. Демо-данные созданы: <b>${when(st.seeded_at)}</b>${st.auto_reset_on_start ? ' · автосброс при каждом запуске включён' : ''}.</p>
+    <p class="small muted">Видят только те, у кого есть код. Демо-данные созданы: <b>${when(st.seeded_at)}</b>${st.auto_reset_on_start ? ' · автосброс при каждом запуске включён' : ''}. Lala AI: <b>${esc(st.assistant_mode || '')}</b>.</p>
     <div class="tiles">
       <div class="tile"><h3>Посетители</h3><div class="n">${st.visitors}</div><div class="small muted">«Новый гость» в один клик${st.registered ? ` · ещё ${st.registered} зарегистрировались сами` : ''}</div></div>
       <div class="tile"><h3>Брони посетителей</h3><div class="n">${st.visitor_bookings_active}</div><div class="small muted">активные, созданные после сброса${st.visitor_blocks ? ` · ${plural(st.visitor_blocks, 'закрытие', 'закрытия', 'закрытий')} дат` : ''}</div></div>

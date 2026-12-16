@@ -363,3 +363,34 @@ class Notification(TimestampMixin, Base):
     text: Mapped[str] = mapped_column(String(240), nullable=False)
     link: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+
+class AssistantMessage(TimestampMixin, Base):
+    """Лента помощника Lala AI: вопросы пользователя, ответы и события («даты освободились»)."""
+    __tablename__ = "assistant_messages"
+    __table_args__ = (CheckConstraint("role IN ('user','assistant','event')", name="ck_assistant_role"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    role: Mapped[str] = mapped_column(String(10), nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    links: Mapped[list] = mapped_column(JSON, default=list, nullable=False)  # [{"label": ..., "href": ...}]
+    meta: Mapped[dict | None] = mapped_column(JSON)  # как модель поняла вопрос: намерение и уверенность
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+
+class DateWatch(TimestampMixin, Base):
+    """Даты, за которыми следит помощник: свои (попросил гость) и «смотрел» (гость считал цену)."""
+    __tablename__ = "date_watches"
+    __table_args__ = (CheckConstraint("state IN ('free','busy')", name="ck_watch_state"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    listing_id: Mapped[int] = mapped_column(ForeignKey("listings.id", ondelete="CASCADE"), nullable=False)
+    property_id: Mapped[int] = mapped_column(ForeignKey("properties.id", ondelete="CASCADE"), nullable=False,
+                                             index=True)
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    nights: Mapped[int] = mapped_column(Integer, nullable=False)
+    guests: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    auto: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)  # True — гость только смотрел
+    state: Mapped[str] = mapped_column(String(5), nullable=False)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)

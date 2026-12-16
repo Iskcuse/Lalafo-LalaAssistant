@@ -5,6 +5,17 @@ import { session } from '../session.js';
 
 const STATE_RU = { available: 'свободно', booked: 'занято', pending: 'ждёт подтверждения', blocked: 'закрыто хозяином', past: 'прошло', closed: 'закрыто', partial: 'занято частично', cleaning: 'уборка', checked_in: 'занято', mine: 'ваша бронь', mine_pending: 'ваша заявка — ждёт хозяина' };
 
+// Отмеченные ночи → непрерывные отрезки: каждый отрезок — отдельная бронь (как места в кино).
+export function nightRuns(picked) {
+  const runs = [];
+  for (const d of [...picked].sort()) {
+    const last = runs[runs.length - 1];
+    if (last && last.end === d) last.end = addDays(d, 1);
+    else runs.push({ start: d, end: addDays(d, 1) });
+  }
+  return runs;
+}
+
 export function calendarHtml(days, monthStart, months, sel = {}) {
   const byDate = Object.fromEntries(days.map((d) => [d.date, d]));
   const today = days.find((d) => d.state !== 'past')?.date;
@@ -19,9 +30,9 @@ export function calendarHtml(days, monthStart, months, sel = {}) {
       const iso = toIso(new Date(y, mo, d));
       const info = byDate[iso] || { state: 'past', price: 0 };
       let cls = info.state;
-      if (sel.start && iso === sel.start) cls += ' sel';
-      else if (sel.end && iso === addDays(sel.end, -1) && sel.start) cls += ' sel';
-      else if (sel.start && sel.end && iso > sel.start && iso < sel.end) cls += ' inrange';
+      if (sel.picked) { if (sel.picked.has(iso)) cls += ' sel'; } else if (sel.start && iso === sel.start) cls += ' sel';
+      else if (!sel.picked && sel.end && iso === addDays(sel.end, -1) && sel.start) cls += ' sel';
+      else if (!sel.picked && sel.start && sel.end && iso > sel.start && iso < sel.end) cls += ' inrange';
       if (iso === today) cls += ' today';
       const clickable = info.state === 'available';
       const mine = info.mine ? `data-mine="${info.mine.id}"` : '';
@@ -48,9 +59,11 @@ export async function render(main, id) {
     early: false, late: false, quote: null, error: null,
   };
   if (st.format !== 'daily') st.end = null;
+  st.picked = new Set();
   // Сохранённые даты из прошлого визита могли устареть — не подставляем прошедшие.
   const todayStr = toIso(new Date());
   if (st.start && st.start < todayStr) { st.start = null; st.end = null; }
+  if (st.format === 'daily' && st.start && st.end) for (let d = st.start; d < st.end; d = addDays(d, 1)) st.picked.add(d);
   const recent = prefs.get('recent', []).filter((r) => r.id !== data.id);
   prefs.set('recent', [{ id: data.id, name: data.name }, ...recent].slice(0, 6));
 
@@ -62,7 +75,10 @@ export async function render(main, id) {
     <div class="crumbs"><a href="#/search">Посуточная аренда</a> › ${esc(p.district)} › ${esc(data.name)}</div>
     <div class="row between"><h1 style="margin:0">${esc(data.title)}</h1>
       <div class="row"><button class="icon-btn fav ${data.favorite ? 'on' : ''}" id="fav" aria-label="В избранное">${icons.heart}</button></div></div>
-    <div class="row small muted" style="margin:6px 0 14px">${stars(data.rating)} ${data.reviews ? `· <a href="#reviews">${plural(data.reviews, 'отзыв', 'отзыва', 'отзывов')}</a>` : ''} · ${esc(p.city)}, ${esc(p.district)} · <a href="${esc(p.map_url)}" target="_blank" rel="noopener">На карте</a></div>
+    <div class="row small muted" style="margin:6px 0 14px">${stars(data.rating)} ${data.reviews ? `· <a href="#" data-goto="reviews">${plural(data.reviews, 'отзыв', 'отзыва', 'отзывов')}</a>` : ''} · ${esc(p.city)}, ${esc(p.district)} · <a href="${esc(p.map_url)}" target="_blank" rel="noopener">На карте</a></div>
+    <nav class="anchors" id="anchors" aria-label="Разделы объявления">
+      <button data-goto="gallery">Фото</button><button data-goto="cal-title">Даты и цена</button><button data-goto="amen-title">Удобства</button><button data-goto="rules">Правила</button><button data-goto="reviews">Отзывы${data.reviews ? ` · ${data.reviews}` : ''}</button><button data-goto="host-block">Хозяин</button>
+    </nav>
     <div class="gallery" id="gallery">${p.photos.slice(0, 5).map((src, i) => `<img src="${esc(src)}" alt="${esc(data.name)}, фото ${i + 1}" data-i="${i}">`).join('')}</div>
     <div class="listing">
       <div>
@@ -73,17 +89,17 @@ export async function render(main, id) {
           <li>Если хозяин откажет или отменит бронь — оплата возвращается полностью, залог тоже.</li>
           <li>Платите только кнопкой в брони. Не переводите предоплату хозяину напрямую до подтверждения.</li></ul></div>
         <hr>
-        <div class="row" style="gap:12px"><div class="logo-mark" style="width:44px;height:44px;border-radius:50%">${esc(data.owner.name[0])}</div><div><b>${esc(data.owner.name)}</b><div class="small muted">Хозяин · на lalafo с ${data.owner.since} года · ${plural(data.owner.properties, 'объект', 'объекта', 'объектов')}</div><div class="small ${data.owner.cancellations_year ? 'warn-text' : 'muted'}">${data.owner.cancellations_year ? `Отменил ${plural(data.owner.cancellations_year, 'бронь', 'брони', 'броней')} гостей за год` : 'Не отменял брони гостей за последний год'}</div></div>
+        <div class="row" style="gap:12px" id="host-block"><div class="logo-mark" style="width:44px;height:44px;border-radius:50%">${esc(data.owner.name[0])}</div><div><b>${esc(data.owner.name)}</b><div class="small muted">Хозяин · на lalafo с ${data.owner.since} года · ${plural(data.owner.properties, 'объект', 'объекта', 'объектов')}</div><div class="small ${data.owner.cancellations_year ? 'warn-text' : 'muted'}">${data.owner.cancellations_year ? `Отменил ${plural(data.owner.cancellations_year, 'бронь', 'брони', 'броней')} гостей за год` : 'Не отменял брони гостей за последний год'}</div></div>
           <div class="grow"></div>${data.is_owner ? '<a class="btn ghost" href="#/host/properties/' + p.id + '">Управлять</a>' : '<button class="btn ghost" id="write">Написать в чат</button>'}</div>
         <hr>
         <p style="white-space:pre-line">${esc(p.description)}</p>
-        <h2>Удобства</h2><div class="amen">${p.amenities.map((a) => `<span>${esc(a.label)}</span>`).join('')}</div>
+        <h2 id="amen-title">Удобства</h2><div class="amen">${p.amenities.map((a) => `<span>${esc(a.label)}</span>`).join('')}</div>
         <h2 style="margin-top:24px" id="cal-title">Свободные даты</h2>
-        <p class="small muted" style="margin:-4px 0 10px">${st.format === 'daily' ? 'Нажмите день заезда, затем последнюю ночь — цена посчитается справа. Под числом — цена за ночь.' : 'Нажмите день, затем выберите свободный час.'}</p>
+        <p class="small muted" style="margin:-4px 0 10px">${st.format === 'daily' ? 'Отмечайте ночи, как места в кино: нажали — ночь ваша, нажали ещё раз — снята. Под числом — цена ночи, сумма считается сразу.' : 'Нажмите день, затем выберите свободный час.'}</p>
         <div class="cal-head"><button class="btn ghost small" id="prev" aria-label="Предыдущий месяц">‹</button><span class="small muted" id="cal-hint"></span><button class="btn ghost small" id="next" aria-label="Следующий месяц">›</button></div>
         <div id="cal"></div>
         <div id="slots" style="margin-top:12px"></div>
-        <details class="more" open><summary>Заселение и правила</summary><dl class="kv" style="margin-top:10px"><dt>Заезд</dt><dd>с ${esc(p.checkin_time)}</dd><dt>Выезд</dt><dd>до ${esc(p.checkout_time)}</dd><dt>Правила</dt><dd>${esc(p.rules || 'Особых правил нет')}</dd><dt>Залог</dt><dd>${p.deposit ? `${money(p.deposit)}, возвращается при выезде` : 'Без залога'}</dd></dl></details>
+        <details class="more" open id="rules"><summary>Заселение и правила</summary><dl class="kv" style="margin-top:10px"><dt>Заезд</dt><dd>с ${esc(p.checkin_time)}</dd><dt>Выезд</dt><dd>до ${esc(p.checkout_time)}</dd><dt>Правила</dt><dd>${esc(p.rules || 'Особых правил нет')}</dd><dt>Залог</dt><dd>${p.deposit ? `${money(p.deposit)}, возвращается при выезде` : 'Без залога'}</dd></dl></details>
         <details class="more"><summary>Условия отмены</summary><p>${esc(p.cancellation_text)}</p></details>
         <details class="more"><summary>Как проходит бронирование</summary><p>${p.instant_booking ? 'Мгновенное бронирование: подтверждение приходит сразу.' : 'Вы отправляете заявку, даты держатся за вами 30 минут. Хозяин подтверждает — и в чате появляется запрос на оплату.'} Оплата: QR, MBANK, О!Деньги или при заселении (в прототипе — симуляция).</p></details>
         <h2 id="reviews" style="margin-top:24px">Отзывы ${data.reviews ? `· ${stars(data.rating)} · ${data.reviews}` : ''}</h2>
@@ -105,10 +121,12 @@ export async function render(main, id) {
     drawCalendar();
   }
   function drawCalendar() {
-    $('#cal').innerHTML = calendarHtml(st.days, monthStart, months, st.format === 'daily' ? { start: st.start, end: st.end } : { start: st.start });
-    $('#cal-hint').textContent = st.format === 'daily'
-      ? (!st.start ? 'Выберите день заезда' : (!st.end ? 'Теперь выберите последнюю ночь' : (st.picking ? `${fmtDay(st.start)} → ${fmtDay(st.end)} · 1 ночь. Нужно дольше — нажмите последнюю ночь` : `${fmtDay(st.start)} → ${fmtDay(st.end)}`)))
+    $('#cal').innerHTML = calendarHtml(st.days, monthStart, months, st.format === 'daily' ? { picked: st.picked } : { start: st.start });
+    const n = st.picked.size, runs = nightRuns(st.picked);
+    $('#cal-hint').innerHTML = st.format === 'daily'
+      ? (!n ? 'Нажмите ночи, которые хотите забрать' : `Выбрано ${plural(n, 'ночь', 'ночи', 'ночей')}${runs.length > 1 ? ` · ${runs.length} брони` : ''} · <button type="button" class="linkbtn" id="clear-pick">очистить</button>`)
       : (st.start ? fmtDay(st.start) : 'Выберите день');
+    const clr = $('#clear-pick'); if (clr) clr.onclick = () => { st.picked.clear(); st.start = st.end = null; drawCalendar(); requestQuote(); };
     $('#prev').disabled = monthStart <= todayIso.slice(0, 8) + '01';
     $('#next').disabled = monthStart >= addMonth(todayIso.slice(0, 8) + '01', 12 - months);
   }
@@ -126,7 +144,7 @@ export async function render(main, id) {
     if (st.format === 'hourly') { body.start_time = st.startTime; body.hours = st.hours; }
     return body;
   }
-  const ready = () => st.start && (st.format !== 'daily' || st.end) && (st.format !== 'hourly' || st.startTime);
+  const ready = () => (st.format === 'daily' ? st.picked.size > 0 : st.start && (st.format !== 'hourly' || st.startTime));
 
   let quoteSeq = 0;
   async function requestQuote() {
@@ -136,7 +154,20 @@ export async function render(main, id) {
     const seq = ++quoteSeq;
     drawPanel(true);
     try {
-      const q = await api.post(`/api/listings/${id}/quote`, stayBody());
+      let q;
+      const runs = st.format === 'daily' ? nightRuns(st.picked) : [];
+      if (runs.length > 1) {
+        // Несколько отрезков — несколько броней: считаем каждую на сервере и складываем.
+        const parts = await Promise.all(runs.map((r) => api.post(`/api/listings/${id}/quote`, { ...stayBody(), date: r.start, nights: diffDays(r.start, r.end) })));
+        const busyPart = parts.find((x) => !x.available);
+        q = busyPart || {
+          available: true, multi: parts.length, parts, runs,
+          total: parts.reduce((a, x) => a + x.total, 0), deposit: parts.reduce((a, x) => a + x.deposit, 0),
+          lines: parts.map((x, i) => ({ label: `Бронь ${i + 1}: ${fmtDay(runs[i].start)} → ${fmtDay(runs[i].end)}`, amount: x.total, kind: 'night' })),
+        };
+      } else {
+        q = await api.post(`/api/listings/${id}/quote`, stayBody());
+      }
       if (seq !== quoteSeq) return;
       st.quote = q;
     } catch (err) { if (seq === quoteSeq) st.error = err.message; }
@@ -150,8 +181,9 @@ export async function render(main, id) {
     let body = `<div class="row between"><div style="font-size:22px;font-weight:700">${money(fmt?.price || data.price_daily)} <span class="small muted" style="font-weight:400">за ${unit}</span></div>${data.instant ? '<span class="tag green">Мгновенно</span>' : ''}</div>`;
     if (data.formats.length > 1) body += `<div class="seg" style="margin-top:12px" role="group" aria-label="Формат аренды">${data.formats.map((f) => `<button type="button" data-fmt="${f.code}" class="${f.code === st.format ? 'on' : ''}">${esc(f.label)}</button>`).join('')}</div>`;
     body += `<div class="grid2" style="margin-top:12px">
-      <div class="field">${st.format === 'daily' ? 'Заезд' : 'Дата'}<button type="button" class="datebtn ${st.start ? '' : 'empty'}" data-pick="start">${st.start ? fmtDay(st.start) : 'Выбрать'}</button></div>
-      ${st.format === 'daily' ? `<div class="field">Выезд<button type="button" class="datebtn ${st.end ? '' : 'empty'}" data-pick="end">${st.end ? fmtDay(st.end) : 'Выбрать'}</button></div>` : ''}
+      ${st.format === 'daily'
+    ? `<div class="field" style="grid-column:1/-1">Ночи<button type="button" class="datebtn ${st.picked.size ? '' : 'empty'}" data-pick="start">${st.picked.size ? nightRuns(st.picked).map((r) => `${fmtDay(r.start)} → ${fmtDay(r.end)}`).join(', ') : 'Отметить в календаре'}</button></div>`
+    : `<div class="field">Дата<button type="button" class="datebtn ${st.start ? '' : 'empty'}" data-pick="start">${st.start ? fmtDay(st.start) : 'Выбрать'}</button></div>`}
       ${st.format === 'hourly' ? `<label class="field">Часов<select id="p-hours">${[2, 3, 4, 5, 6, 8, 10, 12].map((h) => `<option ${h === st.hours ? 'selected' : ''}>${h}</option>`).join('')}</select></label>` : ''}
       <label class="field">Гостей<select id="p-guests">${Array.from({ length: p.capacity }, (_, i) => `<option ${i + 1 === st.guests ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label></div>`;
     const lateToday = st.format === 'daily' && st.start && (st.days || []).some((x) => x.date === st.start && x.late_checkin);
@@ -167,6 +199,7 @@ export async function render(main, id) {
         ${q.alternative_properties?.length ? `<div class="small" style="margin-top:10px">Или другой объект этого хозяина: ${q.alternative_properties.map((o) => `<a href="#/l/${o.listing_id}">${esc(o.name)}</a>`).join(', ')}</div>` : ''}`;
     } else if (q) {
       body += `<div style="margin-top:12px">${priceLines(q)}</div>`;
+      if (q.multi) body += `<div class="alert info small" style="margin-top:8px">Ночи идут не подряд — отправим ${plural(q.multi, 'заявку', 'заявки', 'заявок')} сразу, по одной на каждый отрезок. Залог — за каждую бронь.</div>`;
     } else if (!st.start) {
       body += '<p class="small muted" style="margin-top:12px">Выберите даты в календаре — покажем точную цену со всеми сборами.</p>';
     }
@@ -182,19 +215,48 @@ export async function render(main, id) {
   function bindPanel() {
     $$('[data-fmt]', panel).forEach((b) => { b.onclick = () => { st.format = b.dataset.fmt; st.end = null; st.startTime = null; drawCalendar(); loadSlots(); requestQuote(); }; });
     // Даты выбираются в большом календаре: там видно, что свободно и сколько стоит каждая ночь.
-    $$('[data-pick]', panel).forEach((b) => { b.onclick = () => showCalendar(b.dataset.pick === 'end' && st.start ? 'Нажмите последнюю ночь в календаре' : 'Нажмите день заезда в календаре'); });
+    $$('[data-pick]', panel).forEach((b) => { b.onclick = () => showCalendar(st.format === 'daily' ? 'Отметьте ночи в календаре' : 'Выберите день в календаре'); });
     const hours = $('#p-hours', panel); if (hours) hours.onchange = (e) => { st.hours = Number(e.target.value); requestQuote(); };
     $('#p-guests', panel).onchange = (e) => { st.guests = Number(e.target.value); requestQuote(); };
     const early = $('#p-early', panel); if (early) early.onchange = (e) => { st.early = e.target.checked; requestQuote(); };
     const late = $('#p-late', panel); if (late) late.onchange = (e) => { st.late = e.target.checked; requestQuote(); };
-    $$('[data-alt]', panel).forEach((b) => { b.onclick = () => { const n = st.end ? diffDays(st.start, st.end) : 1; st.start = b.dataset.alt; if (st.format === 'daily') st.end = addDays(st.start, n); syncMonth(); requestQuote(); }; });
+    $$('[data-alt]', panel).forEach((b) => { b.onclick = () => {
+      const n = st.picked.size || 1; st.start = b.dataset.alt;
+      if (st.format === 'daily') { st.end = addDays(st.start, n); st.picked = new Set(); for (let d = st.start; d < st.end; d = addDays(d, 1)) st.picked.add(d); }
+      syncMonth(); requestQuote();
+    }; });
     const go = () => {
       if (!session.require(`#/l/${id}`)) return;
+      if (st.quote && st.quote.multi) { multiBook(); return; }
       location.hash = `#/checkout/${id}?${new URLSearchParams({ ...stayBody(), early_checkin: st.early ? 1 : '', late_checkout: st.late ? 1 : '' })}`;
     };
     $('#book', panel).onclick = go;
     $('#mbook').onclick = () => (st.quote && st.quote.available ? go() : showCalendar('Выберите даты в календаре'));
     const w2 = $('#write2', panel); if (w2) w2.onclick = openChat;
+  }
+
+  // Несколько отрезков ночей — несколько заявок одним действием.
+  function multiBook() {
+    const q = st.quote; const u = session.user || {};
+    modal(`<h2>${data.instant ? 'Забронировать' : 'Отправить заявки на'} ${plural(q.multi, 'отрезок', 'отрезка', 'отрезков')}?</h2>
+      <p class="small">${q.runs.map((r, i) => `${i + 1}. ${fmtDay(r.start)} → ${fmtDay(r.end)} — ${money(q.parts[i].total)}`).join('<br>')}</p>
+      <label class="field">Имя<input id="mb-name" value="${esc(u.name || '')}" maxlength="80"></label>
+      <label class="field">Телефон<input id="mb-phone" value="${esc(u.phone || '')}" placeholder="+996 555 123 456"></label>
+      <div id="mb-err"></div>
+      <div class="row" style="margin-top:12px"><button class="btn" id="mb-go">${data.instant ? 'Забронировать' : 'Отправить'} · ${money(q.total + q.deposit)}</button><button class="btn ghost" data-close>Назад</button></div>`,
+    { onOpen: (sh, close) => { $('#mb-go', sh).onclick = () => busy($('#mb-go', sh), async () => {
+      const name = $('#mb-name', sh).value.trim(); const raw = $('#mb-phone', sh).value.replace(/[^\d+]/g, '');
+      if (!name || !/^\+996\d{9}$/.test(raw)) { $('#mb-err', sh).innerHTML = '<div class="alert err">Укажите имя и телефон в формате +996 555 123 456</div>'; return; }
+      const phone = `+996 ${raw.slice(4, 7)} ${raw.slice(7, 10)} ${raw.slice(10)}`;
+      const made = [];
+      for (const [i, r] of q.runs.entries()) {
+        try {
+          made.push(await api.post(`/api/listings/${id}/bookings`, { ...stayBody(), date: r.start, nights: diffDays(r.start, r.end), name, phone, expected_total: q.parts[i].total, request_key: crypto.randomUUID() }));
+        } catch (err) { $('#mb-err', sh).innerHTML = `<div class="alert err">${esc(fmtDay(r.start))}: ${esc(err.message)}${made.length ? ` Остальные (${made.length}) отправлены.` : ''}</div>`; return; }
+      }
+      close(); prefs.set(draftKey, null); toast(`Отправлено: ${plural(made.length, 'заявка', 'заявки', 'заявок')}`);
+      location.hash = '#/me/bookings';
+    }); } });
   }
 
   function showCalendar(text) {
@@ -216,15 +278,12 @@ export async function render(main, id) {
     if (!b || b.getAttribute('aria-disabled')) return;
     const d = b.dataset.date;
     if (st.format !== 'daily') { st.start = d; st.startTime = null; drawCalendar(); loadSlots(); requestQuote(); return; }
-    // Первое нажатие — заезд и сразу 1 ночь; второе — последняя ночь периода (та же дата — остаётся 1 ночь).
-    if (!st.picking || d < st.start) { st.start = d; st.end = addDays(d, 1); st.picking = true; }
-    else if (d === st.start) { st.end = addDays(d, 1); st.picking = false; }
-    else {
-      st.picking = false;
-      // все ночи между заездом и выбранной должны быть свободны
-      const nightsFree = st.days.filter((x) => x.date >= st.start && x.date <= d).every((x) => x.state === 'available');
-      if (nightsFree) st.end = addDays(d, 1); else { toast('Внутри есть занятые ночи. Выберите другие даты'); st.start = d; st.end = addDays(d, 1); st.picking = true; }
-    }
+    // Как места в кино: нажали — ночь выбрана, нажали ещё раз — снята.
+    if (st.picked.has(d)) st.picked.delete(d);
+    else if (st.picked.size >= 60) { toast('Не больше 60 ночей за раз'); return; }
+    else st.picked.add(d);
+    const first = nightRuns(st.picked)[0];
+    st.start = first ? first.start : null; st.end = first ? first.end : null;
     drawCalendar(); requestQuote();
   });
   $('#prev').onclick = () => { monthStart = addMonth(monthStart, -1); loadCalendar(); };
@@ -251,6 +310,25 @@ export async function render(main, id) {
     $('#fav').classList.toggle('on', r.favorite);
     toast(r.favorite ? 'Добавлено в избранное' : 'Убрано из избранного');
   };
+  // Навигация по разделам: кнопки вверху страницы, подсвечивается раздел, который сейчас на экране.
+  main.addEventListener('click', (e) => {
+    const g = e.target.closest('[data-goto]');
+    if (!g) return;
+    e.preventDefault();
+    const el = document.getElementById(g.dataset.goto);
+    if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - (innerWidth > 760 ? 185 : 125), behavior: 'smooth' });
+  });
+  const anchorIds = ['gallery', 'cal-title', 'amen-title', 'rules', 'reviews', 'host-block'];
+  const spy = () => {
+    let cur = anchorIds[0], best = -Infinity;
+    for (const aid of anchorIds) {
+      const el = document.getElementById(aid); if (!el) continue;
+      const t = el.getBoundingClientRect().top;
+      if (t < 200 && t > best) { best = t; cur = aid; }
+    }
+    $$('#anchors [data-goto]').forEach((b) => b.classList.toggle('on', b.dataset.goto === cur));
+  };
+  window.addEventListener('scroll', spy, { passive: true }); spy();
   $('#gallery').onclick = (e) => {
     const img = e.target.closest('img'); if (!img) return;
     let i = Number(img.dataset.i);
@@ -271,7 +349,7 @@ export async function render(main, id) {
   drawPanel();
   loadSlots();
   requestQuote();
-  void busy;
+  return () => window.removeEventListener('scroll', spy);
 }
 
 function reviewHtml(r) {

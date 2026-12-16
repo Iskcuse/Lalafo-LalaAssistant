@@ -31,7 +31,7 @@ export async function render(main, id) {
   else if (b.status === 'CANCELLED' && b.cancelled_by === 'host') banner = box('bad', 'Хозяин отменил бронь', [
     back ? `Возврат <b>${money(b.refunded)}</b>${b.deposit_returned ? ` и залог ${money(b.deposit_returned)}` : ''} оформлен полностью (в демо — симуляция).` : 'Вы ничего не платили — списаний не будет.',
     'Причина и свободные варианты у этого хозяина — в чате.',
-    `<a href="#/l/${b.listing_id}">Выбрать другие даты</a> или <a href="#/">найти похожее жильё</a>.`]);
+    `<a href="#/l/${b.listing_id}">Выбрать другие даты</a> или <a href="#/rent">найти похожее жильё</a>.`]);
   else if (b.status === 'CANCELLED') banner = box('warn', 'Вы отменили бронь', [
     back ? `Возвращено ${money(b.refunded)}${b.deposit_returned ? ` и залог ${money(b.deposit_returned)}` : ''}.` : (paidNothing ? 'Вы ничего не платили — списаний нет.' : 'Оплата удержана по правилам отмены.')]);
   else if (b.status === 'REJECTED' || b.status === 'EXPIRED') banner = box('warn', b.status === 'REJECTED' ? 'Хозяин не смог принять заявку' : 'Хозяин не ответил вовремя', [

@@ -31,7 +31,7 @@ export async function renderBookings(main) {
   const group = GROUPS.find((g) => g[0] === tab) || GROUPS[1];
   const list = items.filter(group[2]);
   $('#list').innerHTML = list.length ? list.map((b) => bookingRow(b, `#/booking/${b.id}`)).join('')
-    : stateView(items.length ? 'Здесь пусто' : 'Вы ещё ничего не бронировали', items.length ? '' : 'Найдите жильё и выберите даты — бронь появится здесь.', '<a class="btn" href="#/">Найти жильё</a>');
+    : stateView(items.length ? 'Здесь пусто' : 'Вы ещё ничего не бронировали', items.length ? '' : 'Найдите жильё и выберите даты — бронь появится здесь.', '<a class="btn" href="#/rent">Найти жильё</a>');
 }
 
 export async function renderFavorites(main) {
@@ -39,7 +39,7 @@ export async function renderFavorites(main) {
   const draw = async () => {
     const items = await api.get('/api/me/favorites');
     main.innerHTML = `<h1>Избранное</h1><div class="results" id="favs">${items.length ? items.map((x) => cardHtml(x)).join('') : ''}</div>`;
-    if (!items.length) main.insertAdjacentHTML('beforeend', stateView('В избранном пока пусто', 'Нажмите на сердечко в объявлении, чтобы сохранить его.', '<a class="btn" href="#/">Найти жильё</a>'));
+    if (!items.length) main.insertAdjacentHTML('beforeend', stateView('В избранном пока пусто', 'Нажмите на сердечко в объявлении, чтобы сохранить его.', '<a class="btn" href="#/rent">Найти жильё</a>'));
     bindFavorites($('#favs'), draw);
   };
   await draw();

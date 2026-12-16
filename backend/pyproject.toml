@@ -10,3 +10,6 @@ extend-exclude = ["alembic/versions", "tests_e2e"]
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]
 ignore = ["B008"]  # Depends()/Query() в сигнатурах — стандарт FastAPI
+
+[tool.ruff.lint.per-file-ignores]
+"app/services/assistant.py" = ["E501"]  # описания инструментов и тексты помощника читаются лучше одной строкой

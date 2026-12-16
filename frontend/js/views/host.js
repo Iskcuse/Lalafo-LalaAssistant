@@ -1,11 +1,12 @@
-// «Управление арендой»: обзор, календарь всех объектов, бронирования, объекты и цены.
+// «Кабинет хозяина»: обзор, календарь всех объектов, бронирования, объекты и цены.
 import { api, qs } from '../api.js';
 import { $, $$, WD, addDays, busy, dayOf, diffDays, esc, fmtDay, fmtDayShort, hhmm, modal, money, payTag, plural, priceLines, statusTag, stateView, toDate, toIso, toast, DEP_RU, SOURCE_RU } from '../ui.js';
 import { session } from '../session.js';
 
 function nav(active) {
-  const items = [['#/host', 'Обзор'], ['#/host/calendar', 'Календарь'], ['#/host/bookings', 'Бронирования'], ['#/host/properties', 'Мои объекты']];
-  return `<h1>Управление арендой</h1><nav class="host-nav">${items.map(([h, l]) => `<a href="${h}" class="${h === active ? 'on' : ''}">${l}</a>`).join('')}</nav>`;
+  const items = [['#/host', '📊', 'Обзор'], ['#/host/calendar', '📅', 'Календарь'], ['#/host/bookings', '🧾', 'Бронирования'], ['#/host/properties', '🏠', 'Мои объекты'], ['#/host/reviews', '⭐', 'Отзывы']];
+  return `<h1>Кабинет хозяина</h1><nav class="host-nav" aria-label="Кабинет хозяина">${items.map(([h, i, l]) => `<a href="${h}" class="${h === active ? 'on' : ''}"><span aria-hidden="true">${i}</span>${l}</a>`).join('')}
+    <a href="#/host/calendar?add=1" class="host-cta">+ Бронь со звонка</a></nav>`;
 }
 
 function guard() { return session.require(); }
@@ -211,6 +212,7 @@ export async function renderCalendar(main) {
   $('#today').onclick = () => go(addDays(todayIso, -((toDate(todayIso).getDay() + 6) % 7)));
   $$('[data-v]').forEach((b) => { b.onclick = () => go(start, b.dataset.v); });
   $('#add').onclick = () => manualSheet(props, {}, () => renderCalendar(main));
+  if (new URLSearchParams(location.hash.split('?')[1] || '').get('add')) { history.replaceState(null, '', '#/host/calendar'); manualSheet(props, {}, () => renderCalendar(main)); }
 
   api.get('/api/host/overview').then((o) => {
     if (!o.outcome || !o.outcome.length || !$('#outcome')) return;
@@ -288,7 +290,7 @@ export async function renderBookings(main) {
   const q = params.get('q') || '';
   const items = await api.get(`/api/host/bookings${qs({ status, q })}`);
   main.innerHTML = nav('#/host/bookings') + `
-    <div class="row between" style="margin-bottom:10px"><div class="tabs" style="margin:0;border:0">${FILTERS.map(([k, l]) => `<a href="#/host/bookings?${new URLSearchParams({ status: k, q })}" class="${k === status ? 'on' : ''}">${l}</a>`).join('')}</div>
+    <div class="row between" style="margin-bottom:10px"><div class="chip-row" role="tablist" aria-label="Статус брони">${FILTERS.map(([k, l]) => `<a role="tab" href="#/host/bookings?${new URLSearchParams({ status: k, q })}" class="chip ${k === status ? 'on' : ''}">${l}</a>`).join('')}</div>
       <form id="sf" class="row"><input name="q" value="${esc(q)}" placeholder="Имя, телефон или номер брони" aria-label="Поиск броней"><button class="btn ghost">Найти</button></form></div>
     <div class="blist">${items.length ? items.map((b) => `<a class="card bcard" href="#/host/bookings/${b.id}"><img src="${esc(b.property.photo)}" alt="">
       <div><b>${esc(b.guest_name || 'Без имени')}</b> <span class="muted small">· ${esc(b.property.name)}</span><div class="small muted">${esc(b.when)} · ${esc(b.format_label)} · ${b.guests} гост. · ${esc(SOURCE_RU[b.source])}</div>
@@ -451,7 +453,7 @@ export async function renderProperty(main, id) {
 export async function renderReviews(main) {
   if (!guard()) return;
   const items = await api.get('/api/host/reviews');
-  main.innerHTML = nav('#/host/properties') + `<h2>Отзывы гостей</h2><p class="small muted">Отвечать можно на любой отзыв. Оценку и текст гостя изменить нельзя.</p>
+  main.innerHTML = nav('#/host/reviews') + `<h2>Отзывы гостей</h2><p class="small muted">Отвечать можно на любой отзыв. Оценку и текст гостя изменить нельзя.</p>
     <div class="stack">${items.length ? items.map((r) => `<div class="card"><div class="row between"><b>${esc(r.author)} · ${esc(r.property)}</b><span class="stars">${'★'.repeat(r.rating)}</span></div><p>${esc(r.text)}</p>
     ${r.owner_reply ? `<div class="small"><b>Ваш ответ:</b> ${esc(r.owner_reply)}</div>` : `<form class="row" data-reply="${r.id}"><input name="text" class="grow" maxlength="1000" placeholder="Ответить гостю" required><button class="btn small">Ответить</button></form>`}</div>`).join('') : '<p class="muted">Отзывов пока нет</p>'}</div>`;
   $$('[data-reply]').forEach((form) => { form.onsubmit = (e) => { e.preventDefault(); busy(e.submitter, async () => { await api.post(`/api/host/reviews/${form.dataset.reply}/reply`, { text: form.text.value }); renderReviews(main); }); }; });

@@ -34,6 +34,13 @@ class Settings:
     # Код пульта демо-стенда (#/admin). Пусто — пульт выключен. Никогда не коммитьте значение.
     admin_token: str = os.getenv("ADMIN_TOKEN", "")
     max_visitors: int = int(os.getenv("MAX_VISITORS", "2000"))
+    # Lala AI. Без ключа помощник работает в базовом режиме (правила + те же инструменты).
+    # AI_PROVIDER: anthropic (Claude) или openai (любой OpenAI-совместимый API: OpenAI, Gemini, Groq, OpenRouter).
+    ai_provider: str = os.getenv("AI_PROVIDER", "anthropic").strip().lower()
+    ai_api_key: str = os.getenv("AI_API_KEY", "").strip()
+    ai_model: str = os.getenv("AI_MODEL", "claude-haiku-5-5").strip()
+    ai_base_url: str = os.getenv("AI_BASE_URL", "").strip()
+    ai_timeout: float = float(os.getenv("AI_TIMEOUT", "25"))
     auto_migrate: bool = os.getenv("AUTO_MIGRATE", "1") == "1"
 
     # Заявка гостя держит даты, пока хозяин не ответит.

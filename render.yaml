@@ -21,6 +21,14 @@ services:
       # Код пульта: Render сгенерирует случайное значение. Посмотреть — Environment → ADMIN_TOKEN.
       - key: ADMIN_TOKEN
         generateValue: true
+      # Lala AI. Ключ вписывается вручную в Environment на Render (в репозитории его нет).
+      # Без ключа помощник работает в базовом режиме.
+      - key: AI_PROVIDER
+        value: anthropic
+      - key: AI_MODEL
+        value: claude-haiku-5-5
+      - key: AI_API_KEY
+        sync: false
       - key: COOKIE_SECURE
         value: "1"
       - key: TRUST_PROXY

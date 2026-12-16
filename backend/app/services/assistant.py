@@ -1,99 +1,657 @@
-"""Лала — ИИ-помощник хозяина. Отвечает гостю по календарю и создаёт бронь."""
+"""Lala AI — помощник гостя и хозяина.
+
+Три части:
+1. Инструменты (tools): поиск свободного жилья, проверка дат, правила объекта, мои брони, слежение за датами.
+   Факты о датах и ценах помощник берёт только отсюда — это тот же код, что считает календарь и бронь,
+   поэтому он не может пообещать занятую ночь или назвать не ту цену.
+2. События: подтвердили / отклонили / хозяин отменил / даты, которые вы смотрели, заняли / освободились.
+   Помощник пишет об этом сам и сразу предлагает свободные варианты.
+3. Ответы: если задан ключ нейросети (AI_API_KEY) — отвечает модель, вызывая инструменты; без ключа или при
+   сбое сети — базовый режим на правилах. Демо работает в обоих случаях.
+"""
 from __future__ import annotations
 
-import sqlite3
+import json
+import logging
+import re
 from datetime import date, datetime, timedelta
 
+from sqlalchemy import event, select
+from sqlalchemy.orm import Session
+
 from ..config import settings
-from ..schemas import ChatRequest, ChatResponse, Quote
-from . import bookings as svc
-from .date_parser import ParsedDates, detect_intent, parse_dates
-from .llm import parse_with_llm
+from ..models import (
+    AssistantMessage,
+    AvailabilityBlock,
+    Booking,
+    DateWatch,
+    Listing,
+    Property,
+    User,
+)
+from ..timeutil import fmt_date, fmt_money, local_at, local_today, parse_hhmm, plural, to_local, utcnow
+from . import availability as av
+from .date_parser import parse_dates
+from .pricing import format_available, quote
 
-PREPAY_WARNING = ("Бронь подтверждает хозяин, обычно в течение 2 часов. "
-                  "Не переводите предоплату, пока не придёт подтверждение.")
+log = logging.getLogger("lala")
 
-MONTHS_GEN = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"]
-
-
-def fmt_date(d: date) -> str:
-    return f"{d.day} {MONTHS_GEN[d.month - 1]}"
-
-
-def fmt_money(n: int) -> str:
-    return f"{n:,}".replace(",", " ") + " сом"
-
-
-def plural_nights(n: int) -> str:
-    if n % 10 == 1 and n % 100 != 11:
-        return f"{n} ночь"
-    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
-        return f"{n} ночи"
-    return f"{n} ночей"
+AUTO_WATCH_HOURS = 48     # сколько помощник следит за датами, которые гость только смотрел
+MAX_AUTO_WATCHES = 5
+HISTORY = 10              # сколько последних сообщений видит модель
 
 
-def _parse(text: str, today: date) -> tuple[ParsedDates, str]:
-    rules = parse_dates(text, today)
-    if rules.found:
-        return rules, "rules"
-    llm = parse_with_llm(text, today)
-    if llm and llm.found:
-        return llm, "llm"
-    return rules, "rules"
+# ---------------------------------------------------------------- лента
+
+def add(db: Session, user_id: int, role: str, text: str, links: list[dict] | None = None) -> AssistantMessage:
+    msg = AssistantMessage(user_id=user_id, role=role, text=text.strip()[:4000], links=links or [],
+                           is_read=role == "user")
+    db.add(msg)
+    return msg
 
 
-def reply(conn: sqlite3.Connection, listing_id: int, req: ChatRequest, today: date, now: datetime) -> ChatResponse:
-    listing = svc.get_listing(conn, listing_id)
-    intent = detect_intent(req.message)
-    parsed, parsed_by = _parse(req.message, today)
-    horizon_end = today + timedelta(days=settings.calendar_days)
+def message_dict(m: AssistantMessage) -> dict:
+    return {"id": m.id, "role": m.role, "text": m.text, "links": m.links or [], "meta": m.meta,
+            "created_at": m.created_at.isoformat() + "Z", "is_read": m.is_read}
 
-    def answer(text: str, offer: Quote | None = None) -> ChatResponse:
-        return ChatResponse(reply=text, intent=intent, offer=offer, parsed_by=parsed_by)
 
-    if intent == "where":
-        return answer(f"{listing.district}, {listing.city}. Точный адрес и код от подъезда хозяин пришлёт после брони.")
+def mode() -> str:
+    """ai — внешняя нейросеть по ключу; ml — своя обученная модель (без ключа); basic — только правила."""
+    if settings.ai_api_key:
+        return "ai"
+    from ..ml.model import load
+    return "ml" if load() else "basic"
+
+
+# ---------------------------------------------------------------- инструменты
+
+def _nights_label(n: int) -> str:
+    return plural(n, "ночь", "ночи", "ночей")
+
+
+def _period(day: date, nights: int) -> str:
+    return f"{fmt_date(day)} → {fmt_date(day + timedelta(days=nights))}"
+
+
+def _check(db: Session, prop: Property, day: date, nights: int, guests: int, now: datetime) -> dict:
+    """Свободно ли и сколько стоит. Тот же расчёт, что в календаре и при бронировании."""
+    if not prop.booking_enabled:
+        return {"available": False, "reason": "хозяин временно выключил онлайн-бронь, можно написать в чат"}
+    if guests > prop.capacity:
+        return {"available": False, "reason": f"вмещает до {prop.capacity} гостей"}
+    if prop.closed_until and day <= prop.closed_until:
+        return {"available": False, "reason": "объект закрыт на эти даты"}
+    try:
+        start, end = av.window(prop, "daily", day, nights)
+    except av.InvalidWindow as e:
+        return {"available": False, "reason": str(e)}
+    if av.late_checkin_open(prop, day, now):
+        start = av.round_up(now, 15)
+    if start <= now:
+        return {"available": False, "reason": "эта дата уже прошла"}
+    busy = av.find_conflict(db, prop, start, end, now)
+    if busy is not None:
+        return {"available": False, "reason": "занято", "busy": busy}
+    q = quote(prop, prop.price_rules, "daily", start, end, guests, now=now)
+    return {"available": True, "total": q.total, "deposit": prop.deposit}
+
+
+def _listing_for(prop: Property) -> Listing | None:
+    return next((x for x in prop.listings if x.is_active and "daily" in x.formats), None)
+
+
+def find_free(db: Session, now: datetime, day: date | None = None, nights: int = 1, guests: int = 1,
+              text: str = "", max_price: int | None = None, exclude_property: int | None = None,
+              limit: int = 3) -> list[dict]:
+    """Свободные объекты посуточно. Без дат — просто подходящие, отсортированные по цене."""
+    words = [w for w in re.findall(r"[а-яёa-z0-9]+", text.lower()) if len(w) > 2]
+    found = []
+    for prop in db.scalars(select(Property).where(Property.booking_enabled.is_(True))):
+        if prop.id == exclude_property or not format_available(prop, "daily") or guests > prop.capacity:
+            continue
+        listing = _listing_for(prop)
+        if listing is None:
+            continue
+        hay = f"{listing.title} {prop.name} {prop.district} {prop.city} {prop.description}".lower()
+        if words and not any(w[:5] in hay for w in words):
+            continue
+        item = {"listing_id": listing.id, "name": prop.name, "place": f"{prop.district}, {prop.city}",
+                "capacity": prop.capacity}
+        if day is not None:
+            res = _check(db, prop, day, nights, guests, now)
+            if not res["available"]:
+                continue
+            item["total"] = res["total"]
+        else:
+            item["price_per_night"] = prop.price_daily
+        price = item.get("total", item.get("price_per_night"))
+        if max_price is not None and price > max_price:
+            continue
+        found.append(item)
+    found.sort(key=lambda x: x.get("total", x.get("price_per_night", 0)))
+    return found[:limit]
+
+
+def _fmt_found(items: list[dict], day: date | None, nights: int, links: bool = True) -> str:
+    lines = []
+    for x in items:
+        price = (f"{fmt_money(x['total'])} за {_nights_label(nights)}" if "total" in x
+                 else f"от {fmt_money(x['price_per_night'])} за ночь")
+        lines.append(f"• {x['name']} ({x['place']}) — {price}" + (f" #/l/{x['listing_id']}" if links else ""))
+    return "\n".join(lines)
+
+
+def tool_search(db: Session, user: User, now: datetime, args: dict) -> dict:
+    day = _parse_day(args.get("check_in"))
+    nights = max(1, min(int(args.get("nights") or 1), settings.max_nights))
+    items = find_free(db, now, day, nights, int(args.get("guests") or 1), args.get("query") or "",
+                      args.get("max_price"), limit=4)
+    return {"check_in": day.isoformat() if day else None, "nights": nights, "results": items}
+
+
+def tool_check(db: Session, user: User, now: datetime, args: dict) -> dict:
+    listing = db.get(Listing, int(args.get("listing_id") or 0))
+    day = _parse_day(args.get("check_in"))
+    if listing is None or day is None:
+        return {"error": "нужны listing_id и дата заезда"}
+    nights = max(1, min(int(args.get("nights") or 1), settings.max_nights))
+    guests = int(args.get("guests") or 1)
+    res = _check(db, listing.property, day, nights, guests, now)
+    out = {"listing_id": listing.id, "name": listing.property.name, "check_in": day.isoformat(),
+           "nights": nights, "available": res["available"]}
+    if res["available"]:
+        out |= {"total": res["total"], "deposit": res["deposit"]}
+    else:
+        out["reason"] = res["reason"]
+        alts = av.alternative_dates(db, listing.property, "daily", day, nights, now)
+        out["free_dates_same_listing"] = [d.isoformat() for d in alts[:3]]
+        out["other_free_listings"] = find_free(db, now, day, nights, guests, exclude_property=listing.property_id)
+    return out
+
+
+def tool_info(db: Session, user: User, now: datetime, args: dict) -> dict:
+    listing = db.get(Listing, int(args.get("listing_id") or 0))
+    if listing is None:
+        return {"error": "объявление не найдено"}
+    from .bookings import CANCELLATION
+    p = listing.property
+    return {"listing_id": listing.id, "name": p.name, "place": f"{p.district}, {p.city}",
+            "capacity": p.capacity, "rooms": p.rooms, "price_per_night": p.price_daily,
+            "weekend_price": p.price_weekend, "deposit": p.deposit, "checkin_from": p.checkin_time,
+            "checkout_until": p.checkout_time, "rules": p.rules or "особых правил нет",
+            "amenities": p.amenities, "cancellation": CANCELLATION[p.cancellation_policy][2],
+            "instant_booking": p.instant_booking, "booking_enabled": p.booking_enabled,
+            "address_note": "точный адрес и телефон хозяина видны в брони после подтверждения"}
+
+
+def tool_my_bookings(db: Session, user: User, now: datetime, args: dict) -> dict:
+    from .bookings import STATUS_RU, when
+    rows = db.scalars(select(Booking).where(Booking.guest_id == user.id).order_by(Booking.start_at.desc()).limit(8))
+    items = []
+    for b in rows:
+        item = {"booking_id": b.id, "code": b.code, "name": b.property.name, "when": when(b),
+                "status": STATUS_RU[b.status], "payment": b.payment_status, "total": b.total}
+        if b.status == "PENDING" and b.expires_at:
+            item["host_answers_until"] = f"{to_local(b.expires_at):%H:%M}"
+        items.append(item)
+    return {"bookings": items}
+
+
+def tool_watch(db: Session, user: User, now: datetime, args: dict) -> dict:
+    listing = db.get(Listing, int(args.get("listing_id") or 0))
+    day = _parse_day(args.get("check_in"))
+    if listing is None or day is None:
+        return {"error": "нужны listing_id и дата заезда"}
+    w = add_watch(db, user, listing, day, int(args.get("nights") or 1), int(args.get("guests") or 1), False, now)
+    return {"watching": True, "name": listing.property.name, "period": _period(w.start_date, w.nights),
+            "now_free": w.state == "free"}
+
+
+def tool_host_summary(db: Session, user: User, now: datetime, args: dict) -> dict:
+    from .bookings import STATUS_RU, needs_outcome, when
+    props = list(db.scalars(select(Property).where(Property.owner_id == user.id)))
+    if not props:
+        return {"error": "у пользователя нет объектов"}
+    ids = [p.id for p in props]
+    bks = list(db.scalars(select(Booking).where(Booking.property_id.in_(ids),
+                                                Booking.status.in_(("PENDING", "CONFIRMED", "CHECKED_IN")))))
+    today = local_today(now)
+    return {
+        "properties": [p.name for p in props],
+        "pending_requests": [{"booking_id": b.id, "name": b.property.name, "when": when(b)}
+                             for b in bks if b.status == "PENDING"],
+        "checkins_today": [{"booking_id": b.id, "name": b.property.name, "guest": b.guest_name, "when": when(b)}
+                           for b in bks if to_local(b.start_at).date() == today],
+        "needs_outcome": [{"booking_id": b.id, "name": b.property.name, "when": when(b)}
+                          for b in bks if needs_outcome(b, now)],
+        "statuses": {STATUS_RU[s]: sum(1 for b in bks if b.status == s) for s in ("PENDING", "CONFIRMED", "CHECKED_IN")},
+    }
+
+
+TOOLS = {
+    "search_free_listings": (tool_search, "Найти свободное посуточное жильё. Без даты — подходящие объекты с ценой за ночь.",
+                             {"query": ("string", "район, город или слово: центр, Асанбай, Иссык-Куль, коттедж"),
+                              "check_in": ("string", "дата заезда YYYY-MM-DD"),
+                              "nights": ("integer", "сколько ночей"), "guests": ("integer", "гостей"),
+                              "max_price": ("integer", "максимальная сумма в сомах")}),
+    "check_listing_dates": (tool_check, "Свободно ли объявление на даты и точная сумма; если занято — другие даты и объекты.",
+                            {"listing_id": ("integer", "id объявления"), "check_in": ("string", "YYYY-MM-DD"),
+                             "nights": ("integer", "ночей"), "guests": ("integer", "гостей")}),
+    "listing_info": (tool_info, "Правила, время заезда, залог, условия отмены, удобства объявления.",
+                     {"listing_id": ("integer", "id объявления")}),
+    "my_bookings": (tool_my_bookings, "Брони текущего пользователя как гостя и их статусы.", {}),
+    "watch_dates": (tool_watch, "Следить за датами объявления и написать пользователю, когда освободятся или их займут.",
+                    {"listing_id": ("integer", "id объявления"), "check_in": ("string", "YYYY-MM-DD"),
+                     "nights": ("integer", "ночей")}),
+    "host_summary": (tool_host_summary, "Для хозяина: заявки, заезды сегодня, брони без отметки итога.", {}),
+}
+
+
+def run_tool(db: Session, user: User, now: datetime, name: str, args: dict) -> dict:
+    fn = TOOLS.get(name)
+    if fn is None:
+        return {"error": f"нет инструмента {name}"}
+    try:
+        return fn[0](db, user, now, args or {})
+    except Exception as e:  # инструмент не должен ронять ответ
+        log.warning("assistant tool %s failed: %s", name, e)
+        return {"error": "не удалось получить данные"}
+
+
+def _parse_day(value) -> date | None:
+    try:
+        return date.fromisoformat(str(value)[:10]) if value else None
+    except ValueError:
+        return None
+
+
+# ---------------------------------------------------------------- слежение за датами
+
+def add_watch(db: Session, user: User, listing: Listing, day: date, nights: int, guests: int, auto: bool,
+              now: datetime) -> DateWatch:
+    nights = max(1, min(nights, settings.max_nights))
+    same = db.scalar(select(DateWatch).where(DateWatch.user_id == user.id, DateWatch.listing_id == listing.id,
+                                             DateWatch.start_date == day, DateWatch.nights == nights,
+                                             DateWatch.active.is_(True)))
+    expires = (now + timedelta(hours=AUTO_WATCH_HOURS)) if auto else local_at(day + timedelta(days=1), parse_hhmm("00:00"))
+    if same is not None:
+        if not auto and same.auto:  # гость сам попросил — следим до даты заезда
+            same.auto, same.expires_at = False, expires
+        return same
+    if auto:
+        autos = list(db.scalars(select(DateWatch).where(DateWatch.user_id == user.id, DateWatch.auto.is_(True),
+                                                        DateWatch.active.is_(True)).order_by(DateWatch.id)))
+        for old in autos[:max(0, len(autos) - MAX_AUTO_WATCHES + 1)]:
+            old.active = False
+    res = _check(db, listing.property, day, nights, guests, now)
+    w = DateWatch(user_id=user.id, listing_id=listing.id, property_id=listing.property_id, start_date=day,
+                  nights=nights, guests=guests, auto=auto, state="free" if res["available"] else "busy",
+                  expires_at=expires)
+    db.add(w)
+    return w
+
+
+def recheck_watches(db: Session, property_id: int, now: datetime) -> None:
+    """Даты объекта изменились — сообщаем тем, кто за ними следит."""
+    watches = list(db.scalars(select(DateWatch).where(DateWatch.property_id == property_id,
+                                                      DateWatch.active.is_(True))))
+    for w in watches:
+        if w.expires_at <= now or w.start_date < local_today(now):
+            w.active = False
+            continue
+        prop = db.get(Property, w.property_id)
+        res = _check(db, prop, w.start_date, w.nights, w.guests, now)
+        busy = res.get("busy")
+        if busy is not None and busy.booking is not None and busy.booking.guest_id == w.user_id:
+            w.active = False  # гость забронировал сам — следить больше не нужно
+            continue
+        new_state = "free" if res["available"] else "busy"
+        if new_state == w.state:
+            continue
+        w.state = new_state
+        period = _period(w.start_date, w.nights)
+        if new_state == "free":
+            add(db, w.user_id, "event",
+                f"Освободились даты {period} в «{prop.name}» — можно бронировать, пока их снова не заняли.",
+                [{"label": "Открыть объявление", "href": f"#/l/{w.listing_id}"}])
+        elif res.get("reason") == "занято":
+            alts = find_free(db, now, w.start_date, w.nights, w.guests, exclude_property=prop.id)
+            what = "которые вы смотрели" if w.auto else "за которыми я следил"
+            text = f"Даты {period} в «{prop.name}», {what}, только что заняли."
+            if alts:
+                text += " Свободно на те же даты:\n" + _fmt_found(alts, w.start_date, w.nights, links=False)
+            else:
+                text += " Я напишу, если они освободятся."
+            add(db, w.user_id, "event", text, [{"label": a["name"], "href": f"#/l/{a['listing_id']}"} for a in alts])
+
+
+def _touched(session: Session, flush_context) -> None:
+    ids = session.info.setdefault("lala_watch_props", set())
+    for obj in list(session.new) + list(session.dirty) + list(session.deleted):
+        if isinstance(obj, (Booking, AvailabilityBlock)) and obj.property_id:
+            ids.add(obj.property_id)
+        elif isinstance(obj, Property):
+            ids.add(obj.id)
+
+
+def _before_commit(session: Session) -> None:
+    session.flush()  # before_commit срабатывает до финального flush — сначала записываем изменения
+    ids = session.info.pop("lala_watch_props", None)
+    if not ids:
+        return
+    has_watches = session.scalar(select(DateWatch.id).where(DateWatch.property_id.in_(ids),
+                                                            DateWatch.active.is_(True)).limit(1))
+    if not has_watches:
+        return
+    now = utcnow()
+    for pid in ids:
+        recheck_watches(session, pid, now)
+    session.info.pop("lala_watch_props", None)
+
+
+def install_hooks() -> None:
+    """Любое изменение броней и закрытий (откуда бы оно ни пришло) проверяет отслеживаемые даты при коммите."""
+    if not event.contains(Session, "after_flush", _touched):
+        event.listen(Session, "after_flush", _touched)
+        event.listen(Session, "before_commit", _before_commit)
+
+
+# ---------------------------------------------------------------- события из уведомлений
+
+TIPS = {
+    "confirmed": "Даты ваши. Адрес и телефон хозяина — в брони. Оплачивайте только кнопкой в брони.",
+    "payment": "Оплатить можно кнопкой в брони. Не переводите деньги хозяину напрямую — так работает защита.",
+    "no_show": "Если вы приезжали или хозяин не пустил — нажмите «Оспорить» в брони в течение 3 дней.",
+    "completed": "Если будет минутка — оставьте отзыв, он поможет другим гостям.",
+    "modification": "Ответьте на предложение в брони.",
+    "new_request": "Ответьте в течение 30 минут, иначе заявка снимется сама и даты освободятся.",
+    "new_booking": "Бронь уже в вашем календаре.",
+    "dispute": "Напишите гостю в чат — так спор решается быстрее. Выплата заморожена до решения.",
+    "call_host": "Гость ждёт живого ответа в чате.",
+}
+LOST = {"rejected", "expired", "cancelled"}
+
+
+def on_notify(db: Session, user_id: int, kind: str, text: str, link: str) -> None:
+    """Важные уведомления помощник пересказывает в своей ленте и подсказывает, что делать дальше."""
+    if kind not in TIPS and kind not in LOST:
+        return
+    links = [{"label": "Открыть бронь" if "booking" in (link or "") else "Открыть", "href": link}] if link else []
+    body = text.rstrip(".") + "."
+    if kind in LOST:
+        m = re.match(r"#/booking/(\d+)", link or "")
+        b = db.get(Booking, int(m.group(1))) if m else None
+        if b is not None and b.guest_id == user_id and b.status != "COMPLETED":
+            now = utcnow()
+            start = to_local(b.start_at).date()
+            nights = max(1, (to_local(b.end_at).date() - start).days)
+            alts = find_free(db, now, start, nights, b.guests, exclude_property=b.property_id)
+            if alts:
+                body += " Не расстраивайтесь — на те же даты свободно:\n" + _fmt_found(alts, start, nights, links=False)
+                links += [{"label": a["name"], "href": f"#/l/{a['listing_id']}"} for a in alts]
+            else:
+                body += " На те же даты свободных вариантов сейчас нет — спросите меня про соседние даты."
+    else:
+        body += " " + TIPS[kind]
+    add(db, user_id, "event", body, links)
+
+
+# ---------------------------------------------------------------- ответы
+
+def system_prompt(db: Session, user: User, listing: Listing | None, now: datetime) -> str:
+    local = to_local(now)
+    host_props = db.scalar(select(Property.id).where(Property.owner_id == user.id).limit(1))
+    page = (f"Пользователь сейчас смотрит объявление id={listing.id} «{listing.property.name}»."
+            if listing else "Пользователь не на странице объявления.")
+    return (
+        "Ты — Lala AI, помощник посуточной аренды в приложении lalafo (Бишкек и Иссык-Куль). "
+        f"Сегодня {local:%Y-%m-%d} ({fmt_date(local.date())}), {local:%H:%M} по Бишкеку. "
+        f"Пользователь: {user.name}{' — он ещё и хозяин объектов' if host_props else ''}. {page}\n"
+        "Правила:\n"
+        "- Свободные даты, цены, статусы броней и правила объектов бери ТОЛЬКО из инструментов. Ничего не выдумывай. "
+        "Если данных нет — честно скажи и предложи, что сделать.\n"
+        "- Не обещай подтверждение — его даёт хозяин. Бронирует пользователь сам, кнопкой в объявлении.\n"
+        "- Никогда не проси данные карты, пароли и коды. Оплата — только кнопкой в брони, не переводом хозяину.\n"
+        "- Не раскрывай данные других гостей.\n"
+        "- Отвечай коротко: 1–4 предложения или короткий список. На языке пользователя (обычно русский). "
+        "Суммы — в сомах.\n"
+        "- Чтобы дать ссылку, пиши #/l/<id> для объявления и #/booking/<id> для брони — интерфейс сделает кнопку.\n"
+        "- Если пользователь хочет знать, когда даты освободятся, используй watch_dates."
+    )
+
+
+def _schema(params: dict) -> dict:
+    return {"type": "object", "properties": {k: {"type": t, "description": d} for k, (t, d) in params.items()}}
+
+
+def _llm_answer(db: Session, user: User, text: str, listing: Listing | None, now: datetime) -> str:
+    import httpx
+
+    history = list(db.scalars(select(AssistantMessage).where(AssistantMessage.user_id == user.id)
+                              .order_by(AssistantMessage.id.desc()).limit(HISTORY)))[::-1]
+    turns: list[dict] = []
+    for m in history:
+        role = "user" if m.role == "user" else "assistant"
+        content = m.text if m.role != "event" else f"[уведомление] {m.text}"
+        if turns and turns[-1]["role"] == role:
+            turns[-1]["content"] += "\n" + content
+        else:
+            turns.append({"role": role, "content": content})
+    while turns and turns[0]["role"] != "user":
+        turns.pop(0)
+    if not turns or turns[-1]["role"] != "user":
+        turns.append({"role": "user", "content": text})
+    system = system_prompt(db, user, listing, now)
+    tool_defs = [(name, desc, _schema(params)) for name, (_, desc, params) in TOOLS.items()]
+    timeout = httpx.Timeout(settings.ai_timeout)
+    provider = settings.ai_provider
+
+    for _ in range(5):
+        db.commit()  # не держим транзакцию (и блокировку SQLite), пока ждём ответ модели
+        if provider == "anthropic":
+            r = httpx.post((settings.ai_base_url or "https://api.anthropic.com").rstrip("/") + "/v1/messages",
+                           headers={"x-api-key": settings.ai_api_key, "anthropic-version": "2023-06-01"},
+                           json={"model": settings.ai_model, "max_tokens": 700, "system": system, "messages": turns,
+                                 "tools": [{"name": n, "description": d, "input_schema": s} for n, d, s in tool_defs]},
+                           timeout=timeout)
+            r.raise_for_status()
+            data = r.json()
+            blocks = data.get("content", [])
+            calls = [b for b in blocks if b.get("type") == "tool_use"]
+            if not calls:
+                return "".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
+            turns.append({"role": "assistant", "content": blocks})
+            turns.append({"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": c["id"],
+                 "content": json.dumps(run_tool(db, user, now, c["name"], c.get("input") or {}), ensure_ascii=False,
+                                       default=str)} for c in calls]})
+        else:  # OpenAI-совместимый API: OpenAI, Gemini, Groq, OpenRouter и др.
+            msgs = [{"role": "system", "content": system}] + turns
+            r = httpx.post((settings.ai_base_url or "https://api.openai.com/v1").rstrip("/") + "/chat/completions",
+                           headers={"Authorization": f"Bearer {settings.ai_api_key}"},
+                           json={"model": settings.ai_model, "max_tokens": 700, "messages": msgs,
+                                 "tools": [{"type": "function", "function": {"name": n, "description": d,
+                                                                             "parameters": s}}
+                                           for n, d, s in tool_defs]},
+                           timeout=timeout)
+            r.raise_for_status()
+            msg = r.json()["choices"][0]["message"]
+            calls = msg.get("tool_calls") or []
+            if not calls:
+                return (msg.get("content") or "").strip()
+            turns.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
+            for c in calls:
+                try:
+                    args = json.loads(c["function"].get("arguments") or "{}")
+                except ValueError:
+                    args = {}
+                turns.append({"role": "tool", "tool_call_id": c["id"],
+                              "content": json.dumps(run_tool(db, user, now, c["function"]["name"], args),
+                                                    ensure_ascii=False, default=str)})
+    return ""
+
+
+_DISTRICT_WORDS = r"центр|асанбай|микрорайон|мкр|иссык|чолпон|озер|коттедж|студи|бишкек|дом"
+INTENT_RU = {"greet": "приветствие", "help": "что умеешь", "thanks": "спасибо", "search": "найти жильё",
+             "availability": "свободно ли", "price": "цена", "rules": "правила", "times": "заезд и выезд",
+             "address": "адрес", "deposit": "залог", "cancel": "отмена и перенос", "discount": "скидки",
+             "my_bookings": "мои брони", "watch": "следить за датами", "payment": "оплата",
+             "human": "позвать хозяина", "host_today": "сводка хозяина", "other": "не понял"}
+HELLO = ("Привет! Я Lala AI. Подберу свободное жильё на ваши даты, проверю объявление, расскажу правила, залог и "
+         "условия отмены, покажу статус ваших броней и напишу сам, если даты освободятся или их займут. "
+         "Например: «найди квартиру в центре с 20 по 22», «где моя бронь?».")
+
+
+def understand(text: str, listing: Listing | None, now: datetime) -> dict:
+    """Своя ML-модель определяет намерение, разборщик достаёт даты, гостей, бюджет и район."""
+    from ..ml.model import predict
+    q = text.lower()
+    intent, conf = predict(text)
+    parsed = parse_dates(text, local_today(now))
+    guests_m = re.search(r"(\d+)\s*(?:гост|чел|взросл|человек)", q)
+    price_m = re.search(r"до\s*(\d[\d\s]{2,})", q)
+    ent = {"intent": intent, "confidence": round(conf, 2), "parsed": parsed,
+           "nights": parsed.nights or 1, "guests": int(guests_m.group(1)) if guests_m else 1,
+           "max_price": int(re.sub(r"\s", "", price_m.group(1))) if price_m else None,
+           "words": " ".join(re.findall(_DISTRICT_WORDS, q))}
+    # Даты в вопросе важнее неуверенной модели: «а с 5 января?» — это про свободные даты.
+    if parsed.found and intent in ("other", "greet", "thanks", "help"):
+        ent["intent"] = "availability"
+    if ent["intent"] == "availability" and listing is None:
+        ent["intent"] = "search"
+    if ent["intent"] == "price" and listing is None:
+        ent["intent"] = "search"
+    return ent
+
+
+def _need_listing(what: str) -> str:
+    return (f"Про какое жильё рассказать {what}? Откройте объявление и спросите меня там — "
+            "я отвечу по его данным. Или напишите даты и район, и я подберу варианты.")
+
+
+def basic_answer(db: Session, user: User, text: str, listing: Listing | None, now: datetime,
+                 ent: dict | None = None) -> str:
+    """Ответ без внешней нейросети: намерение — своя ML-модель, факты — инструменты сервера."""
+    ent = ent or understand(text, listing, now)
+    intent, parsed, nights, guests = ent["intent"], ent["parsed"], ent["nights"], ent["guests"]
+    prop = listing.property if listing else None
+
+    if intent in ("greet", "help"):
+        return HELLO
+    if intent == "thanks":
+        return "Пожалуйста! Если даты, которые вы смотрели, займут или освободят — я напишу сам."
+    if intent == "host_today":
+        if not db.scalar(select(Property.id).where(Property.owner_id == user.id).limit(1)):
+            return "Это сводка для хозяев. Если вы сдаёте жильё — добавьте объект в «Управление арендой»."
+        s = tool_host_summary(db, user, now, {})
+        parts = [f"заявок ждут ответа: {len(s['pending_requests'])}", f"заездов сегодня: {len(s['checkins_today'])}"]
+        if s["needs_outcome"]:
+            parts.append(f"без отметки итога: {len(s['needs_outcome'])}")
+        links = " ".join(f"#/booking/{x['booking_id']}" for x in s["pending_requests"][:2])
+        return ("Сводка: " + ", ".join(parts) + ". Подробно — «Управление арендой» → «Обзор». " + links).strip()
+    if intent == "my_bookings":
+        items = tool_my_bookings(db, user, now, {})["bookings"]
+        if not items:
+            return "У вас пока нет броней. Скажите даты и район — подберу свободное."
+        lines = [f"• {b['name']}: {b['when']} — {b['status'].lower()}"
+                 + (f", хозяин ответит до {b['host_answers_until']}" if b.get("host_answers_until") else "")
+                 + f" #/booking/{b['booking_id']}" for b in items[:4]]
+        return "Ваши брони:\n" + "\n".join(lines)
+    if intent == "payment":
+        return ("Платите только кнопкой «Оплатить» в брони: QR-код, MBANK, О!Деньги, карта VISA или при заселении — "
+                "как договоритесь с хозяином. Не переводите предоплату хозяину напрямую: тогда не работает защита и "
+                "возврат при отмене. Нужен чек для отчёта — напишите хозяину в чат. В прототипе оплата — симуляция.")
+    if intent == "human":
+        if listing:
+            return ("Нажмите «Написать в чат» в объявлении, а в чате — «Позвать хозяина»: бот замолчит, а хозяину "
+                    f"придёт уведомление. Объявление: #/l/{listing.id}")
+        return "Откройте объявление и нажмите «Написать в чат», затем «Позвать хозяина» — хозяину придёт уведомление."
+    if intent == "watch":
+        if listing is None:
+            return "Откройте объявление, выберите даты и напишите «сообщи, если освободится» — я буду следить."
+        if not parsed.found:
+            return "За какими датами следить? Напишите, например: «сообщи, если освободится с 20 по 22»."
+        w = add_watch(db, user, listing, parsed.check_in, nights, guests, False, now)
+        if w.state == "free":
+            return f"Сейчас {_period(w.start_date, w.nights)} свободно — бронируйте! Если займут, я скажу."
+        return f"Слежу за {_period(w.start_date, w.nights)} в «{prop.name}». Как только освободится — напишу."
+    if intent == "availability" or (intent == "price" and parsed.found):
+        if not parsed.found:
+            alts = av.alternative_dates(db, prop, "daily", local_today(now) + timedelta(days=1), 1, now)
+            near = ", ".join(fmt_date(d) for d in alts) if alts else ""
+            return ("На какие даты? Напишите, например, «с 20 по 22» — посчитаю точную сумму."
+                    + (f" Ближайшие свободные ночи: {near}." if near else ""))
+        r = tool_check(db, user, now, {"listing_id": listing.id, "check_in": parsed.check_in.isoformat(),
+                                       "nights": nights, "guests": guests})
+        period = _period(parsed.check_in, nights)
+        if r["available"]:
+            dep = f" + залог {fmt_money(r['deposit'])}" if r.get("deposit") else ""
+            return (f"{period} ({_nights_label(nights)}) свободно: {fmt_money(r['total'])}{dep}. "
+                    "Выберите эти даты в календаре и отправьте заявку — даты закрепятся за вами.")
+        out = f"{period} в «{prop.name}»: {r['reason']}."
+        if r.get("free_dates_same_listing"):
+            out += f" Здесь свободно с {fmt_date(date.fromisoformat(r['free_dates_same_listing'][0]))}."
+        if r.get("other_free_listings"):
+            out += " На ваши даты свободно:\n" + _fmt_found(r["other_free_listings"], parsed.check_in, nights)
+        return out + "\nНапишите «сообщи, если освободится» — я буду следить."
+    if intent == "search":
+        day = parsed.check_in if parsed.found else None
+        items = find_free(db, now, day, nights, guests, ent["words"], ent["max_price"], limit=3)
+        if not items:
+            return ("Не нашёл свободного под эти условия. Попробуйте другие даты, район или бюджет — "
+                    "например, «что свободно на выходных».")
+        head = (f"Свободно на {_period(day, nights)}" if day else "Подходящие варианты") + ":\n"
+        tail = "" if day else "\nНапишите даты — посчитаю точную сумму."
+        return head + _fmt_found(items, day, nights) + tail
+    if prop is None and intent in ("price", "rules", "times", "address", "deposit", "cancel", "discount"):
+        return _need_listing(INTENT_RU[intent])
+    if intent == "price":
+        return (f"Сутки — {fmt_money(prop.price_daily)}"
+                + (f", ночи пт и сб — {fmt_money(prop.price_weekend)}" if prop.price_weekend else "")
+                + (f", почасово — {fmt_money(prop.price_hourly)}/ч" if prop.price_hourly else "")
+                + ". Напишите даты — посчитаю точную сумму со всеми сборами.")
+    if intent == "rules":
+        rules = (prop.rules or "особых правил нет").rstrip(". ")
+        return f"Правила «{prop.name}»: {rules}. Вмещает до {prop.capacity} гостей."
     if intent == "times":
-        return answer(f"Заезд с {listing.checkin_time}, выезд до {listing.checkout_time}. "
-                      "Ранний заезд — по договорённости, я спрошу хозяина.")
-    if intent == "receipt":
-        return answer("Да, хозяин выдаёт чек с датами и суммой для отчёта по командировке."
-                      if listing.gives_receipt else "Чек хозяин не выдаёт, но я уточню, можно ли сделать исключение.")
+        return (f"Заезд с {prop.checkin_time}, выезд до {prop.checkout_time}. Ранний заезд или поздний выезд отметьте "
+                "при бронировании. Сегодняшнюю ночь можно забронировать до 23:00.")
+    if intent == "address":
+        return (f"{prop.district}, {prop.city}. Точный адрес и телефон хозяина откроются в брони после подтверждения — "
+                "так мы защищаем хозяина от случайных людей.")
+    if intent == "deposit":
+        return (f"Залог — {fmt_money(prop.deposit)}, возвращается при выезде. Если хозяин отменит бронь, залог вернётся "
+                "автоматически." if prop.deposit else "Залога у этого объекта нет.")
+    if intent == "cancel":
+        from .bookings import CANCELLATION
+        return (f"{CANCELLATION[prop.cancellation_policy][2]}. Отменить или перенести — в «Мои бронирования» → бронь. "
+                "Если отменит хозяин — вернём всё.")
     if intent == "discount":
-        return answer(f"От 7 ночей хозяин обычно делает скидку, размер я уточню. Будни: "
-                      f"{fmt_money(listing.price_weekday)}, пт и сб: {fmt_money(listing.price_weekend)} за ночь.")
+        parts = []
+        if prop.weekly_discount_pct:
+            parts.append(f"от 7 ночей −{prop.weekly_discount_pct}%")
+        if prop.longstay_discount_pct:
+            parts.append(f"от 28 ночей −{prop.longstay_discount_pct}%")
+        return ("Скидки: " + ", ".join(parts) + ". Скидка считается сама, когда выберете даты."
+                if parts else "Скидок сейчас нет, но в календаре видно, какие ночи дешевле.")
+    return ("Я не до конца понял вопрос. Попробуйте так: «найди квартиру в центре на 2 ночи», «свободно ли с 20 по 22», "
+            "«какие правила», «где моя бронь».")
 
-    # «Да, бронирую»: сам чат бронь не создаёт (иначе ботом можно занять весь календарь).
-    # Лала переносит даты в форму, где гость оставляет имя и телефон.
-    if intent == "book" and not parsed.found and req.pending:
-        q = svc.quote(conn, listing_id, req.pending.check_in, req.pending.check_out, now)
-        if not q.available:
-            return answer("Пока мы общались, эти даты заняли. Подобрать другие?")
-        return answer(f"Отметила {fmt_date(q.check_in)} → {fmt_date(q.check_out)} в календаре. Впишите имя и "
-                      "телефон и нажмите «Отправить заявку». " + PREPAY_WARNING, offer=q)
 
-    if not parsed.found:
-        example_in, example_out = today + timedelta(days=3), today + timedelta(days=5)
-        return answer(f"Подскажите даты заезда и выезда, например «с {example_in.day} по {example_out.day}». "
-                      f"Будни {fmt_money(listing.price_weekday)}, пт и сб {fmt_money(listing.price_weekend)} за ночь.")
-
-    nights = parsed.nights or 1
-    check_in = parsed.check_in
-    check_out = check_in + timedelta(days=nights)
-    if check_out > horizon_end:
-        return answer("Календарь открыт на 5 недель вперёд. На более поздние даты хозяин ответит сам, "
-                      "я передала ему вопрос.")
-
-    q = svc.quote(conn, listing_id, check_in, check_out, now)
-    if q.available:
-        return answer(f"Свободно: {fmt_date(check_in)} → {fmt_date(check_out)}, {plural_nights(nights)}, "
-                      f"итого {fmt_money(q.total)} по календарю хозяина. Забронировать?", offer=q)
-
-    conflict = svc.find_conflict(conn, listing_id, check_in, check_out, now)
-    alt = svc.nearest_free(conn, listing_id, check_in, nights, today, now)
-    text = f"На {fmt_date(check_in)} → {fmt_date(check_out)} занято (с {fmt_date(conflict.check_in)} по {fmt_date(conflict.check_out)})."
-    if alt is None:
-        return answer(text + " Могу поставить вас в лист ожидания.")
-    alt_q = svc.quote(conn, listing_id, alt, alt + timedelta(days=nights), now)
-    return answer(text + f" Ближайшее свободное на {plural_nights(nights)}: {fmt_date(alt)} → "
-                  f"{fmt_date(alt_q.check_out)}, {fmt_money(alt_q.total)}. Забронировать?", offer=alt_q)
+def answer(db: Session, user: User, text: str, listing: Listing | None, now: datetime) -> AssistantMessage:
+    add(db, user.id, "user", text)
+    reply = ""
+    if settings.ai_api_key:
+        try:
+            reply = _llm_answer(db, user, text, listing, now)
+        except Exception as e:  # сеть, лимиты, неверный ключ — переходим в базовый режим
+            log.warning("assistant LLM failed, basic mode: %s", e)
+            db.rollback()
+    meta = {}
+    if not reply:
+        ent = understand(text, listing, now)
+        reply = basic_answer(db, user, text, listing, now, ent)
+        meta = {"intent": INTENT_RU.get(ent["intent"], ent["intent"]), "confidence": ent["confidence"]}
+    msg = add(db, user.id, "assistant", reply)  # ссылки #/l/<id> в тексте интерфейс превращает в кнопки
+    msg.meta = meta or None
+    return msg

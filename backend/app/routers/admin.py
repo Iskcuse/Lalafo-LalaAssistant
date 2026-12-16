@@ -73,7 +73,19 @@ def status(db: DB):
                                 .where(_after_seed(db, AvailabilityBlock.created_at))),
         "latest_booking": last.isoformat() + "Z" if last else None,
         "auto_reset_on_start": settings.reset_demo_on_start,
+        "assistant_mode": _assistant_mode(),
     }
+
+
+def _assistant_mode() -> str:
+    if settings.ai_api_key:
+        return f"нейросеть ({settings.ai_provider}, {settings.ai_model})"
+    from ..ml.model import info
+    meta = info()
+    if meta:
+        return (f"своя ML-модель: {meta['phrases']} фраз, {meta['intents']} намерений, "
+                f"точность на отложенных фразах {meta['test_accuracy']:.0%}")
+    return "базовый (правила)"
 
 
 @router.post("/free-dates")
