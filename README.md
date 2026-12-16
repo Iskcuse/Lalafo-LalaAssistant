@@ -26,7 +26,7 @@
 | Backend | Iskhak Asanov ([@Iskcuse](https://github.com/Iskcuse)) · AIU, AI & Robotics | FastAPI, PostgreSQL, ML-модель Lala AI, деплой, координация |
 | Frontend | Ainuru Abilmukanova ([@sseirl](https://github.com/sseirl)) · AIU, Software Engineering | Календарь, кабинет хозяина, окно Lala AI |
 | Дизайн | Seiil Arapbaeva ([@arapbaeva](https://github.com/arapbaeva)) · AIU, Computer Engineering | Экраны в Figma, презентация |
-| Питч | _[Имя Фамилия]_ | Выступление, ответы жюри, демо |
+| Питч | Adilkhan Maksatov ([@AdilhanMaksatov](https://github.com/AdilhanMaksatov)) · AIU, менеджмент качества в IT | Выступление, показ демо на защите, ответы жюри; организатор NASA Space Apps Challenge Bishkek 2026 |
 
 **Один календарь. Понятные цены. Безопасная сделка. Никаких двойных броней.**
 

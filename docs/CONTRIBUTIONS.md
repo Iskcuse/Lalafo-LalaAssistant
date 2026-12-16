@@ -12,7 +12,7 @@
 | Backend | Iskhak Asanov | Iskcuse | FastAPI, PostgreSQL, ML-модель Lala AI, деплой на Render, координация |
 | Frontend | Ainuru Abilmukanova | sseirl | Календарь, кабинет хозяина, окно Lala AI |
 | Дизайн | Seiil Arapbaeva | arapbaeva | Экраны в Figma, презентация |
-| Питч | _[Имя Фамилия]_ | _[логин]_ | Выступление, ответы жюри, демо |
+| Питч | Adilkhan Maksatov | AdilhanMaksatov | Выступление, показ демо на защите, ответы жюри |
 
 ## История коммитов
 
