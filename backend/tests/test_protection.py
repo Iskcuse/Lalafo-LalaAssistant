@@ -146,3 +146,35 @@ def test_visa_payment_and_disabled_listing_last(guest, host, anon, today):
     host.patch("/api/host/properties/1", {"booking_enabled": False})
     items = anon.get("/api/listings").json()["items"]
     assert items[-1]["booking_enabled"] is False and items[0]["booking_enabled"] is True
+
+
+def test_safe_deal_money_held_until_checkin_then_released(guest, host, today):
+    b = _paid_booking(guest, host, today + D(13))
+    g = guest.get(f"/api/bookings/{b['id']}").json()
+    assert g["payout"]["state"] == "HELD" and g["payout"]["amount"] > 0 and not g["payout"]["can_release"]
+    assert guest.post(f"/api/bookings/{b['id']}/release").status_code == 409  # до заезда нельзя
+    _at(today, 13, 15)
+    host.post(f"/api/host/bookings/{b['id']}/check_in")
+    g = guest.get(f"/api/bookings/{b['id']}").json()
+    assert g["payout"]["can_release"] and g["can_dispute"]
+    r = guest.post(f"/api/bookings/{b['id']}/release")
+    assert r.status_code == 200 and r.json()["payout"]["state"] == "RELEASED"
+    assert host.get(f"/api/host/bookings/{b['id']}").json()["payout"]["state"] == "RELEASED"
+    assert not guest.get(f"/api/bookings/{b['id']}").json()["can_dispute"]
+
+
+def test_safe_deal_problem_freezes_and_auto_release(guest, host, today):
+    b1 = _paid_booking(guest, host, today + D(13))
+    b2 = _paid_booking(guest, host, today + D(40))
+    _at(today, 13, 15)
+    host.post(f"/api/host/bookings/{b1['id']}/check_in")
+    r = guest.post(f"/api/bookings/{b1['id']}/dispute", {"text": "Квартира не как на фото, грязно"})
+    assert r.status_code == 200 and r.json()["payout"]["state"] == "FROZEN"
+    _at(today, 40, 15)
+    guest.login("guest@demo.kg")
+    host.login("host@demo.kg")
+    host.post(f"/api/host/bookings/{b2['id']}/check_in")
+    assert guest.get(f"/api/bookings/{b2['id']}").json()["payout"]["state"] == "HELD"
+    _at(today, 41, 16)  # прошло 24 часа после заезда, жалоб нет — деньги у хозяина
+    guest.login("guest@demo.kg")
+    assert guest.get(f"/api/bookings/{b2['id']}").json()["payout"]["state"] == "RELEASED"

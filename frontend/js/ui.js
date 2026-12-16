@@ -35,7 +35,7 @@ export const STATUS_TAG = {
 };
 export const PAY_RU = { UNPAID: 'Не оплачено', PARTIALLY_PAID: 'Оплачено частично', PAID: 'Оплачено', REFUNDED: 'Возвращено' };
 export const PAY_TAG = { UNPAID: 'amber', PARTIALLY_PAID: 'blue', PAID: 'green', REFUNDED: '' };
-export const DEP_RU = { NONE: 'Без залога', DUE: 'Залог не внесён', HELD: 'Залог у хозяина', RETURNED: 'Залог возвращён' };
+export const DEP_RU = { NONE: 'Без залога', DUE: 'Залог не внесён', HELD: 'Залог внесён, вернётся при выезде', RETURNED: 'Залог возвращён' };
 export const SOURCE_RU = { lalafo: 'lalafo', phone: 'Звонок', whatsapp: 'WhatsApp', other: 'Другая площадка', walk_in: 'Пришёл сам' };
 
 export function statusTag(b) { return `<span class="tag ${STATUS_TAG[b.status] || ''}">${esc(b.status_label)}</span>`; }
@@ -120,3 +120,25 @@ export const prefs = {
   get(key, fallback) { try { return JSON.parse(localStorage.getItem(`lala.${key}`)) ?? fallback; } catch { return fallback; } },
   set(key, value) { try { localStorage.setItem(`lala.${key}`, JSON.stringify(value)); } catch { /* приватный режим */ } },
 };
+
+// Безопасная сделка: где сейчас деньги гостя. Одинаково у гостя и у хозяина.
+export function safeDealHtml(b, side) {
+  const p = b.payout || { state: 'NONE' };
+  if (p.state === 'NONE' && !['PENDING', 'CONFIRMED'].includes(b.status)) return '';
+  const when = (iso) => (iso ? `${fmtDay(dayOf(iso))}, ${hhmm(iso)}` : '');
+  const step = (n, title, on, done) => `<li class="${done ? 'done' : on ? 'on' : ''}"><i>${done ? '✓' : n}</i><span>${title}</span></li>`;
+  const st = p.state;
+  const paid = ['HELD', 'FROZEN', 'RELEASED'].includes(st);
+  const steps = `<ol class="deal-steps">${step(1, 'Гость оплатил в брони', !paid, paid)}${step(2, 'Деньги у lalafo', st === 'HELD' || st === 'FROZEN', st === 'RELEASED')}${step(3, 'Заезд и 24 часа на проверку', st === 'HELD' && b.status === 'CHECKED_IN', st === 'RELEASED')}${step(4, 'Деньги у хозяина', false, st === 'RELEASED')}</ol>`;
+  const text = {
+    NONE: side === 'guest' ? 'Платите только кнопкой «Оплатить» здесь. Деньги будут у lalafo, а хозяин получит их после вашего заезда.' : 'Гость заплатит через lalafo — деньги придут вам после его заезда.',
+    HELD: side === 'guest' ? `Деньги (${money(p.amount)}) у lalafo, хозяин их ещё не получил. Если жильё не такое, как обещано, или вас не пустили — сообщите до ${when(p.until)}, и мы вернём деньги.` : `${money(p.amount)} у lalafo. Придут вам ${when(p.until)}, если гость не сообщит о проблеме, — или раньше, когда гость подтвердит заселение.`,
+    FROZEN: `Гость сообщил о проблеме: «${esc(b.dispute || '')}». ${money(p.amount)} остаются у lalafo, пока поддержка не разберётся.`,
+    RELEASED: side === 'guest' ? `Сделка завершена: ${money(p.amount)} переведены хозяину.` : `${money(p.amount)} переведены вам.`,
+    REFUNDED: 'Деньги вернулись гостю.',
+    DIRECT: 'Оплачено хозяину напрямую (наличные) — безопасная сделка на эти деньги не распространяется.',
+  }[st] || '';
+  const btns = side === 'guest' && (p.can_release || b.can_dispute)
+    ? `<div class="row" style="margin-top:10px">${p.can_release ? '<button class="btn" id="release">Всё в порядке — перевести хозяину</button>' : ''}${b.can_dispute ? `<button class="btn ghost" id="dispute">${b.status === 'NO_SHOW' ? 'Оспорить отметку' : 'Проблема с жильём'}</button>` : ''}</div>` : '';
+  return `<div class="deal ${st === 'FROZEN' ? 'frozen' : ''}"><div class="deal-head"><b>🛡 Безопасная сделка lalafo</b><span class="tag ${st === 'RELEASED' ? 'green' : st === 'FROZEN' ? 'red' : ''}">${{ NONE: 'ждём оплату', HELD: 'деньги у lalafo', FROZEN: 'спор', RELEASED: 'у хозяина', REFUNDED: 'возврат', DIRECT: 'напрямую' }[st]}</span></div>${st === 'DIRECT' || st === 'REFUNDED' ? '' : steps}<p class="small" style="margin:8px 0 0">${text}</p>${btns}</div>`;
+}

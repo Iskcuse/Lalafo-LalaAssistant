@@ -200,6 +200,7 @@ class Booking(TimestampMixin, Base):
     cancelled_by: Mapped[str] = mapped_column(String(5), default="", nullable=False)  # guest / host
     dispute: Mapped[str] = mapped_column(Text, default="", nullable=False)  # спор гостя (например, «не приехал»)
     dispute_at: Mapped[datetime | None] = mapped_column(DateTime)
+    payout_released_at: Mapped[datetime | None] = mapped_column(DateTime)  # гость подтвердил: всё в порядке
 
     property: Mapped[Property] = relationship()
     listing: Mapped[Listing | None] = relationship()

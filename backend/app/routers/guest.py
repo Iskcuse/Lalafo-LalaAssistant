@@ -69,6 +69,15 @@ def cancel_booking(booking_id: int, body: Cancel, user: CurrentUser, db: DB):
     return booking_dict(db, booking, "guest", now) | {"terms": terms}
 
 
+@router.post("/bookings/{booking_id}/release")
+def release_booking(booking_id: int, user: CurrentUser, db: DB):
+    """Безопасная сделка: гость заселился, всё в порядке — деньги уходят хозяину раньше срока."""
+    booking = booking_for_guest(db, booking_id, user)
+    now = utcnow()
+    bsvc.release_payout(db, booking, user, now)
+    return booking_dict(db, booking, "guest", now)
+
+
 @router.post("/bookings/{booking_id}/dispute")
 def dispute_booking(booking_id: int, body: Dispute, user: CurrentUser, db: DB):
     """Гость не согласен с отметкой «не приехал» или с итогом брони — выплата хозяину замораживается."""

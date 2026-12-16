@@ -29,11 +29,14 @@ export function cardHtml(item, { nights } = {}) {
       ${av}
       <button class="icon-btn fav ${item.favorite ? 'on' : ''}" data-fav="${item.id}" aria-label="${item.favorite ? 'Убрать из избранного' : 'В избранное'}">${icons.heart}</button>
     </div>
+    <div class="lc-body">
     <div class="price">${priceLine}</div>
     <div class="title">${esc(item.title)}</div>
     <div class="ctags"><span class="tag">${item.formats.some((f) => f.code === 'daily') ? 'Квартиры посуточно' : 'Почасово'}</span></div>
     <div class="meta">${esc(item.district)}, ${esc(item.city)} · ${stars(item.rating)}${item.reviews ? ` <span class="muted">(${item.reviews})</span>` : ''}</div>
     <div class="meta">${plural(item.rooms, 'комната', 'комнаты', 'комнат')} · до ${plural(item.capacity, 'гостя', 'гостей', 'гостей')}${item.area_m2 ? ` · ${item.area_m2} м²` : ''}${item.booking_enabled === false ? ' · <span class="tag" title="Хозяин временно выключил онлайн-бронь. Можно написать ему в чат">только через чат</span>' : (item.instant ? ' · <b style="color:var(--green-d)">мгновенная бронь</b>' : '')}</div>
+    <div class="lc-foot"><span class="lc-online">⚡ Бронь онлайн</span><span class="lc-cta">Выбрать даты</span></div>
+    </div>
   </a>`;
 }
 

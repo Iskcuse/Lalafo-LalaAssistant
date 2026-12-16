@@ -106,6 +106,11 @@ def payment_dict(p: Payment) -> dict:
             "amount": p.amount, "status": p.status, "note": p.note, "created_at": iso(p.created_at)}
 
 
+def _payout(b: Booking, now: datetime) -> dict:
+    p = bsvc.payout(b, now)
+    return {"state": p["state"], "amount": p.get("amount", 0), "until": iso(p.get("until")), "at": iso(p.get("at"))}
+
+
 def booking_dict(db: Session, b: Booking, side: str, now: datetime) -> dict:
     """side: guest / host. Заметки, история и телефоны — только участникам брони."""
     p = b.property
@@ -136,6 +141,7 @@ def booking_dict(db: Session, b: Booking, side: str, now: datetime) -> dict:
         "created_at": iso(b.created_at),
         "cancelled_by": b.cancelled_by, "dispute": b.dispute, "dispute_at": iso(b.dispute_at),
         "can_dispute": side == "guest" and bsvc.can_dispute(b, now),
+        "payout": _payout(b, now) | {"can_release": side == "guest" and bsvc.can_release(b, now)},
         "needs_outcome": bsvc.needs_outcome(b, now),
         "refunded": sum(x.amount for x in b.payments if x.kind == "refund" and x.status == "succeeded"),
         "deposit_returned": sum(x.amount for x in b.payments if x.kind == "deposit_return" and x.status == "succeeded"),

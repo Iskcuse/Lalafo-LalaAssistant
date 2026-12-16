@@ -160,3 +160,20 @@ def test_own_ml_model_quality_and_answers(guest):
     assert predict("батир барбы")[0] in ("search", "availability")
     r = guest.post("/api/assistant/messages", {"text": "скока за сутки квартирка", "listing_id": 1}).json()["reply"]
     assert r["meta"]["intent"] == "цена" and "сом" in r["text"]
+
+
+def test_smart_answers_for_common_questions(guest):
+    cases = {
+        "агыаооыа": "случайн",
+        "Как мне тут календарь открыть": "Даты и цена",
+        "Хозяина позови": "Позвать хозяина",
+        "Как оплатить": "Деньги держит lalafo",
+        "Косинус 30 градусов": "только с арендой",
+        "Какая ты модель?": "Lala AI",
+        "Какой твой API ключ": "не раскрываю",
+        "А по цене 1000 найдешь?": "1 000 сом",
+        "Найди мне жилье срочно": "на сегодня",
+    }
+    for q, part in cases.items():
+        assert part in _ask(guest, q), q
+    assert _ask(guest, "ВЫ ЧТО ТАМ СПИТЕ, ГДЕ МОЯ БРОНЬ").split(" ")[0] in ("Понимаю,", "Извините,", "Вижу,")

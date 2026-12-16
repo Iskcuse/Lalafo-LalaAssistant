@@ -1,6 +1,6 @@
 // Бронь глазами гостя: статус, оплата, подтверждение, изменения, отзыв.
 import { api } from '../api.js';
-import { $, $$, busy, dayOf, esc, fmtDay, hhmm, modal, money, payTag, statusTag, toast, DEP_RU } from '../ui.js';
+import { $, $$, busy, dayOf, esc, fmtDay, hhmm, modal, money, payTag, safeDealHtml, statusTag, toast, DEP_RU } from '../ui.js';
 import { session } from '../session.js';
 import { calendarHtml } from './listing.js';
 
@@ -38,9 +38,9 @@ export async function render(main, id) {
     'Даты освободились. Деньги не списывались.',
     `<a href="#/l/${b.listing_id}">Посмотреть другие даты</a>`]);
   else if (b.status === 'NO_SHOW') banner = box('bad', 'Хозяин отметил, что вы не приехали', [
-    b.dispute ? `Вы оспорили отметку: «${esc(b.dispute)}». Выплата хозяину заморожена, пока поддержка lalafo разбирается (в демо — симуляция).` : 'Если вы приезжали или хозяин не пустил вас — оспорьте отметку в течение 3 дней. Выплата хозяину будет заморожена до решения.']);
+    b.dispute ? `Вы оспорили отметку: «${esc(b.dispute)}». Деньги у lalafo, пока поддержка разбирается.` : 'Если вы приезжали или хозяин не пустил вас — оспорьте отметку в течение 3 дней. Выплата хозяину будет заморожена до решения.']);
   else if (b.status === 'COMPLETED') banner = box('', 'Проживание завершено', ['Спасибо, что выбрали это жильё!', b.dispute ? `Ваш спор: «${esc(b.dispute)}» — на рассмотрении.` : '']);
-  if (b.can_dispute) banner += '<div class="row" style="margin-top:8px"><button class="btn ghost" id="dispute">Оспорить</button></div>';
+  banner += safeDealHtml(b, 'guest');
   const showCal = b.listing_id && ['PENDING', 'CONFIRMED'].includes(b.status) && b.format !== 'hourly';
 
   main.innerHTML = `
@@ -92,8 +92,14 @@ export async function render(main, id) {
       .then((cal) => { $('#mycal').innerHTML = calendarHtml(cal.days, ms, months); $('#mycal').classList.remove('small', 'muted'); })
       .catch(() => { $('#mycal').textContent = ''; });
   }
+  const rel = $('#release');
+  if (rel) rel.onclick = () => modal(`<h2>Перевести деньги хозяину?</h2><p class="small">Подтвердите, только если вы заселились и всё как в объявлении. После этого вернуть деньги через lalafo будет нельзя.</p>
+    <div class="row" style="margin-top:10px"><button class="btn" id="relgo">Да, всё в порядке</button><button class="btn ghost" data-close>Назад</button></div>`,
+  { onOpen: (sh, close) => { $('#relgo', sh).onclick = () => busy($('#relgo', sh), async () => {
+    try { await api.post(`/api/bookings/${id}/release`); close(); toast('Готово: деньги переведены хозяину'); render(main, id); } catch (err) { toast(err.message); }
+  }); } });
   const disp = $('#dispute');
-  if (disp) disp.onclick = () => modal(`<h2>Оспорить</h2><p class="small muted">Опишите, что произошло. Хозяин и поддержка lalafo увидят это, выплата хозяину будет заморожена до решения.</p>
+  if (disp) disp.onclick = () => modal(`<h2>Сообщить о проблеме</h2><p class="small muted">Опишите, что произошло. Хозяин и поддержка lalafo увидят это, деньги останутся у lalafo до решения.</p>
     <label class="field">Что случилось<textarea id="dtext" maxlength="500" placeholder="Например: я приехал в 15:00, хозяин не отвечал на звонки"></textarea></label>
     <div class="row" style="margin-top:10px"><button class="btn" id="dsend">Отправить</button><button class="btn ghost" data-close>Назад</button></div>`,
   { onOpen: (sh, close) => { $('#dsend', sh).onclick = () => busy($('#dsend', sh), async () => {

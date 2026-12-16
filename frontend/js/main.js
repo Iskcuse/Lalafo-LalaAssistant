@@ -103,6 +103,7 @@ export function renderNav() {
     <a href="#/host" class="host-link ${mode(/^#\/host/)}">🏠 Кабинет хозяина</a>
   </div>`;
   document.getElementById('app').classList.toggle('host-layout', /^#\/host/.test(hh));
+  document.getElementById('app').classList.toggle('listing-layout', /^#\/l\//.test(hh));
   void bell;
   const h = location.hash;
   const on = (re) => (re.test(h) ? 'on' : '');
@@ -133,7 +134,7 @@ document.addEventListener('click', (e) => {
 
 $('#topsearch').addEventListener('submit', (e) => {
   e.preventDefault();
-  location.hash = `#/rent?q=${encodeURIComponent($('#topsearch-q').value.trim())}`;
+  location.hash = `#/rent?q=${encodeURIComponent(($('#topsearch-q').value.trim() || $('#topsearch-city').value))}`;
 });
 
 // Синхронизация: раз в 10 секунд проверяем уведомления. Новое событие (подтверждение,

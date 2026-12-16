@@ -1,6 +1,6 @@
 // «Кабинет хозяина»: обзор, календарь всех объектов, бронирования, объекты и цены.
 import { api, qs } from '../api.js';
-import { $, $$, WD, addDays, busy, dayOf, diffDays, esc, fmtDay, fmtDayShort, hhmm, modal, money, payTag, plural, priceLines, statusTag, stateView, toDate, toIso, toast, DEP_RU, SOURCE_RU } from '../ui.js';
+import { $, $$, WD, addDays, busy, dayOf, diffDays, esc, fmtDay, fmtDayShort, hhmm, modal, money, payTag, plural, priceLines, safeDealHtml, statusTag, stateView, toDate, toIso, toast, DEP_RU, SOURCE_RU } from '../ui.js';
 import { session } from '../session.js';
 
 function nav(active) {
@@ -81,7 +81,7 @@ function bookingSheet(id, done) {
     modal(`<h2>${esc(b.guest_name || 'Гость без имени')}</h2><div class="row" style="margin-bottom:8px">${statusTag(b)} ${payTag(b.payment_status)}</div>
       <p class="small">${esc(b.property.name)}<br>${fmtDay(dayOf(b.start))}, ${hhmm(b.start)} → ${fmtDay(dayOf(b.end))}, ${hhmm(b.end)}<br>${money(b.total)} · ${esc(SOURCE_RU[b.source])}</p>
       ${b.needs_outcome ? '<div class="alert warn small">Заезд прошёл — отметьте, чем закончилась бронь, чтобы календарь был честным.</div>' : ''}
-      ${b.dispute ? `<div class="alert err small">Гость оспаривает: «${esc(b.dispute)}»</div>` : ''}
+      ${b.dispute ? `<div class="alert err small">Гость сообщил о проблеме: «${esc(b.dispute)}»</div>` : ''}
       <div class="stack" style="margin-top:10px">${acts.map(([k, l, c]) => `<button class="btn ${c} wide" data-sa="${k}">${l}</button>`).join('')}<a class="btn ghost wide" href="#/host/bookings/${b.id}">Открыть бронь полностью</a></div>`,
     { onOpen: (sh, close) => { $$('[data-sa]', sh).forEach((btn) => { btn.onclick = () => { close(); runAction(b, btn.dataset.sa, done); }; }); } });
   }).catch((err) => toast(err.message));
@@ -315,7 +315,7 @@ export async function renderBooking(main, id) {
   main.innerHTML = nav('#/host/bookings') + `
     <div class="crumbs"><a href="#/host/bookings">Бронирования</a> › ${esc(b.code)}</div>
     ${b.needs_outcome ? '<div class="alert warn">Заезд прошёл, а итог не отмечен. Нажмите «Гость прожил» или «Не приехал» — так бронь уйдёт из активных.</div>' : ''}
-    ${b.dispute ? `<div class="alert err"><b>Гость оспаривает бронь:</b> «${esc(b.dispute)}». Выплата заморожена до решения поддержки lalafo (в демо — симуляция). Напишите гостю в чат.</div>` : ''}
+    ${safeDealHtml(b, 'host')}
     ${b.status === 'CANCELLED' && b.cancelled_by ? `<div class="alert info">Отменил ${b.cancelled_by === 'host' ? 'хозяин' : 'гость'}.${b.refunded ? ` Гостю возвращено ${money(b.refunded)}.` : ''}</div>` : ''}
     ${b.status === 'PENDING' ? `<div class="alert warn">Ответьте до ${hhmm(b.expires_at)} — потом заявка истечёт, и даты освободятся.</div>` : ''}
     <div class="listing" style="margin-top:12px"><div class="stack">

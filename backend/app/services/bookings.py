@@ -312,26 +312,87 @@ def host_transition(db: Session, booking: Booking, host: User, action: str, now:
 DISPUTE_DAYS = 3
 
 
+RELEASE_HOURS = 24  # столько часов после заезда деньги ещё у lalafo: гость может сообщить о проблеме
+
+
+def release_at(booking: Booking) -> datetime:
+    return booking.start_at + timedelta(hours=RELEASE_HOURS)
+
+
+def payout(booking: Booking, now: datetime) -> dict:
+    """Безопасная сделка: где сейчас деньги гостя.
+
+    HELD — у lalafo; FROZEN — спор, ждём поддержку; RELEASED — у хозяина; REFUNDED — вернули гостю;
+    DIRECT — гость заплатил хозяину напрямую (наличные), защита не действует; NONE — ещё не платили.
+    """
+    from .payments import paid_amount
+    paid = [p for p in booking.payments if p.kind == "rental" and p.status == "succeeded"]
+    if booking.payment_status == "REFUNDED" or booking.status in ("CANCELLED", "REJECTED", "EXPIRED"):
+        return {"state": "REFUNDED" if paid else "NONE"}
+    if not paid:
+        return {"state": "NONE"}
+    if all(p.method == "cash" for p in paid):
+        return {"state": "DIRECT"}
+    amount = paid_amount(booking)
+    if booking.dispute:
+        return {"state": "FROZEN", "amount": amount}
+    if booking.payout_released_at:
+        return {"state": "RELEASED", "amount": amount, "at": booking.payout_released_at}
+    if booking.status == "NO_SHOW":
+        marked = max((h.created_at for h in booking.history if h.to_status == "NO_SHOW"), default=booking.updated_at)
+        until = marked + timedelta(days=DISPUTE_DAYS)
+        return {"state": "RELEASED", "amount": amount, "at": until} if now >= until else \
+            {"state": "HELD", "amount": amount, "until": until}
+    until = release_at(booking)
+    if booking.status in ("CHECKED_IN", "COMPLETED") and now >= until:
+        return {"state": "RELEASED", "amount": amount, "at": until}
+    return {"state": "HELD", "amount": amount, "until": until}
+
+
+def can_release(booking: Booking, now: datetime) -> bool:
+    """Гость может сам отпустить деньги хозяину, когда заселился и всё в порядке."""
+    return (payout(booking, now)["state"] == "HELD" and booking.status in ("CHECKED_IN", "COMPLETED", "CONFIRMED")
+            and now >= booking.start_at)
+
+
+def release_payout(db: Session, booking: Booking, guest: User, now: datetime) -> Booking:
+    with tx(db):
+        if not can_release(booking, now):
+            raise BookingError(409, "Подтвердить можно после заезда, пока деньги ещё у lalafo и нет спора")
+        booking.payout_released_at = now
+        db.add(BookingStatusHistory(booking_id=booking.id, from_status=booking.status, to_status=booking.status,
+                                    actor_id=guest.id, note="Гость подтвердил: всё в порядке, деньги хозяину"))
+        notify(db, booking.property.owner_id, "payout", f"Гость подтвердил заселение — деньги за {booking.code} ваши",
+               f"#/host/bookings/{booking.id}")
+    return booking
+
+
 def can_dispute(booking: Booking, now: datetime) -> bool:
-    if booking.dispute or booking.status not in ("NO_SHOW", "COMPLETED"):
+    if booking.dispute:
         return False
-    marked = max((h.created_at for h in booking.history if h.to_status == booking.status), default=booking.updated_at)
-    return now <= marked + timedelta(days=DISPUTE_DAYS)
+    if booking.status in ("NO_SHOW", "COMPLETED"):
+        marked = max((h.created_at for h in booking.history if h.to_status == booking.status),
+                     default=booking.updated_at)
+        if now <= marked + timedelta(days=DISPUTE_DAYS):
+            return True
+    # Заселение пошло не так (не пустили, жильё не как на фото) — пока деньги у lalafo.
+    return (booking.status in ("CONFIRMED", "CHECKED_IN", "COMPLETED") and now >= booking.start_at
+            and payout(booking, now)["state"] == "HELD")
 
 
 def open_dispute(db: Session, booking: Booking, guest: User, text: str, now: datetime) -> Booking:
     with tx(db):
         if not can_dispute(booking, now):
-            raise BookingError(409, f"Оспорить можно в течение {DISPUTE_DAYS} дней после отметки «не приехал» "
-                                    "или завершения брони, и только один раз")
+            raise BookingError(409, "Сообщить о проблеме можно после заезда, пока деньги у lalafo, "
+                                    f"или в течение {DISPUTE_DAYS} дней после отметки «не приехал» — один раз")
         booking.dispute = text
         booking.dispute_at = now
         db.add(BookingStatusHistory(booking_id=booking.id, from_status=booking.status, to_status=booking.status,
                                     actor_id=guest.id, note=f"Спор гостя: {text}"))
         notify(db, booking.property.owner_id, "dispute", f"Гость оспаривает бронь {booking.code}",
                f"#/host/bookings/{booking.id}")
-        chat.system_message(db, booking, f"Гость оспаривает бронь {booking.code}: «{text}». Выплата хозяину "
-                                         "заморожена, пока поддержка lalafo не разберётся (в демо — симуляция).")
+        chat.system_message(db, booking, f"Гость оспаривает бронь {booking.code}: «{text}». Деньги остаются "
+                                         "у lalafo, пока поддержка не разберётся.")
     return booking
 
 

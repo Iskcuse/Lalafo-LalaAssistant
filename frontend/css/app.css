@@ -448,3 +448,51 @@ main > h1:first-child { margin-top: 10px; }
 /* список броней гостя: не растягиваем на всю ширину — глазам не нужно бегать */
 #app:not(.host-layout) .blist, #app:not(.host-layout) .blist ~ *, #app:not(.host-layout) h1 + .tabs { max-width: 880px; }
 @media (max-width: 560px) { .cats { grid-template-columns: repeat(3, 1fr); gap: 8px; } .cat { padding: 10px 4px; font-size: 12px; } .cat .ico { font-size: 22px; } }
+
+/* безопасная сделка */
+.deal { margin: 12px 0; padding: 14px 16px; border: 1px solid #cfe9da; border-radius: 14px; background: #f3fbf6; }
+.deal.frozen { border-color: #f3c1c1; background: #fff6f6; }
+.deal-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.deal-steps { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.deal-steps li { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); min-width: 0; }
+.deal-steps li span { overflow-wrap: anywhere; }
+.deal-steps i { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 12px; font-weight: 700; background: #e3e8e5; color: #5f6b66; }
+.deal-steps li.on { color: var(--ink); font-weight: 600; } .deal-steps li.on i { background: var(--green); color: #fff; }
+.deal-steps li.done i { background: var(--green-bg); color: var(--green-d); border: 1px solid var(--green); }
+@media (max-width: 600px) { .deal-steps { grid-template-columns: 1fr 1fr; } }
+.tag.red { background: #fde8e8; color: #b42318; }
+
+/* объявление: меню разделов слева (как в кабинете хозяина) */
+.legend i.part { background: linear-gradient(180deg, #fff 50%, #fcd9d6 50%); border-color: #f3b4ae; }
+.anchors button span { margin-right: 6px; }
+@media (min-width: 1101px) {
+  main.listing-layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); column-gap: 28px; align-items: start; }
+  main.listing-layout > * { grid-column: 2; }
+  main.listing-layout > .anchors { grid-column: 1; grid-row: 1 / span 60; position: sticky; top: 128px; flex-direction: column; gap: 2px;
+    margin: 20px 0 0; padding: 8px; overflow: visible; background: #fff; border-radius: 14px; }
+  main.listing-layout > .anchors button { text-align: left; padding: 10px 12px; border-radius: 10px; }
+  main.listing-layout > .anchors button.on { background: var(--green-bg); color: var(--green-d); }
+  main.listing-layout .listing { grid-template-columns: minmax(0, 1fr) 360px; gap: 28px; }
+  main.listing-layout .book-panel { top: 128px; }
+}
+.topnav > .navlink, .topnav .menu > .navlink { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 40px; }
+.topnav .navlink svg { display: block; width: 22px; height: 22px; }
+
+/* ближе к lalafo: карточки на белой подложке, поиск с категорией и городом */
+.lcard { background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; transition: box-shadow .15s; }
+.lcard:hover { box-shadow: 0 6px 18px rgba(16, 24, 40, .08); }
+.lcard .ph { border-radius: 0; }
+.lc-body { padding: 10px 12px 12px; }
+.lcard .title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lcard .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lc-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.lc-online { font-size: 12px; font-weight: 600; color: var(--green-d); white-space: nowrap; }
+.lc-cta { font-size: 13px; font-weight: 600; color: #fff; background: var(--green); padding: 6px 12px; border-radius: 8px; white-space: nowrap; }
+.topsearch { max-width: 680px; border: 2px solid var(--green); border-radius: 10px; padding: 3px; gap: 0; align-items: center; background: #fff; }
+.topsearch input { border: 0 !important; box-shadow: none !important; min-height: 38px; }
+.topsearch .btn { min-height: 38px; }
+.ts-cat { flex: none; padding: 0 12px; font-size: 13px; font-weight: 600; color: var(--ink-2); border-right: 1px solid var(--line); white-space: nowrap; }
+.ts-city { flex: none; width: auto; border: 0 !important; border-left: 1px solid var(--line) !important; border-radius: 0; min-height: 38px; padding: 0 10px; background: #fff; font-size: 14px; }
+@media (max-width: 900px) { .ts-cat, .ts-city { display: none; } }
+@media (max-width: 760px) { .topsearch { border-width: 1px; } }
+.lc-body .price { margin-top: 0; }

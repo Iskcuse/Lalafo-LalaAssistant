@@ -41,7 +41,7 @@ export function calendarHtml(days, monthStart, months, sel = {}) {
     }
     html += '</div></div>';
   }
-  return `${html}</div><div class="legend"><span><i style="background:#fff"></i>свободно</span><span><i class="busy"></i>занято</span><span><i class="wait"></i>ждёт подтверждения хозяина</span><span><i style="background:var(--green)"></i>выбрано сейчас</span>${days.some((x) => x.mine) ? '<span><i class="mine"></i>ваша бронь</span><span><i class="mine_pending"></i>ваша заявка ждёт хозяина</span>' : ''}</div>`;
+  return `${html}</div><div class="legend"><span><i style="background:#fff"></i>свободно</span><span><i class="busy"></i>занято</span><span><i class="wait"></i>ждёт подтверждения хозяина</span><span><i style="background:var(--green)"></i>выбрано сейчас</span>${days.some((x) => x.state === 'partial') ? '<span><i class="part"></i>занято на часть дня</span>' : ''}${days.some((x) => x.mine) ? '<span><i class="mine"></i>ваша бронь</span><span><i class="mine_pending"></i>ваша заявка ждёт хозяина</span>' : ''}</div>`;
 }
 
 export async function render(main, id) {
@@ -77,7 +77,7 @@ export async function render(main, id) {
       <div class="row"><button class="icon-btn fav ${data.favorite ? 'on' : ''}" id="fav" aria-label="В избранное">${icons.heart}</button></div></div>
     <div class="row small muted" style="margin:6px 0 14px">${stars(data.rating)} ${data.reviews ? `· <a href="#" data-goto="reviews">${plural(data.reviews, 'отзыв', 'отзыва', 'отзывов')}</a>` : ''} · ${esc(p.city)}, ${esc(p.district)} · <a href="${esc(p.map_url)}" target="_blank" rel="noopener">На карте</a></div>
     <nav class="anchors" id="anchors" aria-label="Разделы объявления">
-      <button data-goto="gallery">Фото</button><button data-goto="cal-title">Даты и цена</button><button data-goto="amen-title">Удобства</button><button data-goto="rules">Правила</button><button data-goto="reviews">Отзывы${data.reviews ? ` · ${data.reviews}` : ''}</button><button data-goto="host-block">Хозяин</button>
+      <button data-goto="gallery"><span aria-hidden="true">📷</span>Фото</button><button data-goto="cal-title"><span aria-hidden="true">📅</span>Даты и цена</button><button data-goto="amen-title"><span aria-hidden="true">✓</span>Удобства</button><button data-goto="rules"><span aria-hidden="true">📋</span>Правила</button><button data-goto="reviews"><span aria-hidden="true">⭐</span>Отзывы${data.reviews ? ` · ${data.reviews}` : ''}</button><button data-goto="host-block"><span aria-hidden="true">👤</span>Хозяин</button>
     </nav>
     <div class="gallery" id="gallery">${p.photos.slice(0, 5).map((src, i) => `<img src="${esc(src)}" alt="${esc(data.name)}, фото ${i + 1}" data-i="${i}">`).join('')}</div>
     <div class="listing">
@@ -316,7 +316,7 @@ export async function render(main, id) {
     if (!g) return;
     e.preventDefault();
     const el = document.getElementById(g.dataset.goto);
-    if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - (innerWidth > 760 ? 185 : 125), behavior: 'smooth' });
+    if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - (innerWidth > 1100 ? 130 : innerWidth > 760 ? 185 : 125), behavior: 'smooth' });
   });
   const anchorIds = ['gallery', 'cal-title', 'amen-title', 'rules', 'reviews', 'host-block'];
   const spy = () => {
