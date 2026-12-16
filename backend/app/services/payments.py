@@ -69,16 +69,17 @@ def request_payment(db: Session, booking: Booking, host: User, method: str, incl
     if method not in PROVIDERS or method == "cash":
         raise BookingError(422, "Для запроса выберите QR, MBANK или О!Деньги")
     created = []
+    waiting = {p.kind for p in booking.payments if p.status == "requested"}
     with tx(db):
         remaining = summary(booking)["remaining"]
-        if remaining > 0:
+        if remaining > 0 and "rental" not in waiting:
             created.append(Payment(booking_id=booking.id, kind="rental", method=method, amount=remaining,
                                    status="requested", created_by=host.id))
-        if include_deposit and booking.deposit and booking.deposit_status == "DUE":
+        if include_deposit and booking.deposit and booking.deposit_status == "DUE" and "deposit" not in waiting:
             created.append(Payment(booking_id=booking.id, kind="deposit", method=method, amount=booking.deposit,
                                    status="requested", created_by=host.id))
         if not created:
-            raise BookingError(409, "Бронь уже оплачена")
+            raise BookingError(409, "Запрос уже ждёт оплаты гостя" if waiting else "Бронь уже оплачена")
         for p in created:
             booking.payments.append(p)
             db.flush()

@@ -30,6 +30,7 @@ function formatText(text) {
   return esc(text)
     .replace(/#\/host\/bookings\/(\d+)/g, '<a class="ai-link" href="#/host/bookings/$1">открыть →</a>')
     .replace(/#\/chat\/(\d+)/g, '<a class="ai-link" href="#/chat/$1">в чат →</a>')
+    .replace(/#\/host\/money/g, '<a class="ai-link" href="#/host/money">открыть «Деньги» →</a>')
     .replace(/#\/l\/(\d+)/g, '<a class="ai-link" href="#/l/$1">открыть →</a>')
     .replace(/#\/booking\/(\d+)/g, '<a class="ai-link" href="#/booking/$1">бронь →</a>')
     .replace(/\n/g, '<br>');

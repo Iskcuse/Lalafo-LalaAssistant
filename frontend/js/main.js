@@ -32,6 +32,7 @@ const routes = [
   [/^#\/host\/properties\/(\d+)/, host.renderProperty],
   [/^#\/host\/properties/, host.renderProperties],
   [/^#\/host\/reviews/, host.renderReviews],
+  [/^#\/host\/money/, host.renderMoney],
   [/^#\/host/, host.renderOverview],
 ];
 

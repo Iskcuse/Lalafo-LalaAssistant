@@ -778,8 +778,9 @@ def host_answer(db: Session, user: User, intent: str, text: str, now: datetime) 
             out += [_bk(b) for b in unpaid[:4]]
         if not out:
             return ("Денег в пути пока нет. Когда гость оплатит бронь, lalafo подержит деньги и переведёт вам через "
-                    "24 часа после его заезда — или раньше, если гость подтвердит, что всё в порядке.")
-        return "\n".join(out)
+                    "24 часа после его заезда — или раньше, если гость подтвердит, что всё в порядке. "
+                    "Кошелёк: #/host/money")
+        return "\n".join(out) + "\nВсе деньги по броням — в кошельке: #/host/money"
     if intent == "host_guests":
         out = []
         for key, title in (("checkins_today", "🔑 Заезжают сегодня"), ("checkouts_today", "🚪 Выезжают сегодня"),
@@ -1024,6 +1025,11 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
         if day is None and ent.get("urgent"):
             day = local_today(now)  # «срочно» — ищем на сегодня, заезд сегодня можно до 23:00
         items = find_free(db, now, day, nights, guests, ent["words"], ent["max_price"], limit=3)
+        late = False
+        if not items and ent.get("urgent") and day == local_today(now) and not parsed.found:
+            # Поздно вечером на сегодня уже не заселиться — сразу предлагаем завтра, а не «ничего нет».
+            day, late = day + timedelta(days=1), True
+            items = find_free(db, now, day, nights, guests, ent["words"], ent["max_price"], limit=3)
         budget = ent["max_price"]
         if not items and budget:
             cheaper = find_free(db, now, day, nights, guests, ent["words"], None, limit=2)
@@ -1041,7 +1047,9 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
             return ("Понимаю, хочется дешевле. Самые доступные варианты сейчас:\n" + _fmt_found(items, day, nights)
                     + "\nСовет: от 7 ночей у многих хозяев скидка, а будни дешевле выходных — в календаре видно "
                     "цену каждой ночи.")
-        if day and day == local_today(now) and not parsed.found:
+        if late and items:
+            head = "Заселиться на сегодня уже поздно — после 23:00 хозяева не встречают. Свободно на завтра:\n"
+        elif day and day == local_today(now) and not parsed.found:
             head = "Срочно, на сегодня свободно (заселиться можно до 23:00):\n"
         else:
             head = (f"Свободно на {_period(day, nights)}" if day else "Подходящие варианты") + \

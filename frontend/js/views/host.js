@@ -4,7 +4,7 @@ import { $, $$, WD, addDays, busy, dayOf, diffDays, esc, fmtDay, fmtDayShort, hh
 import { session } from '../session.js';
 
 function nav(active) {
-  const items = [['#/host', '📊', 'Обзор'], ['#/host/calendar', '📅', 'Календарь'], ['#/host/bookings', '🧾', 'Бронирования'], ['#/host/properties', '🏠', 'Мои объекты'], ['#/host/reviews', '⭐', 'Отзывы']];
+  const items = [['#/host', '📊', 'Обзор'], ['#/host/calendar', '📅', 'Календарь'], ['#/host/bookings', '🧾', 'Бронирования'], ['#/host/money', '💰', 'Деньги'], ['#/host/properties', '🏠', 'Мои объекты'], ['#/host/reviews', '⭐', 'Отзывы']];
   return `<h1>Кабинет хозяина</h1><nav class="host-nav" aria-label="Кабинет хозяина">${items.map(([h, i, l]) => `<a href="${h}" class="${h === active ? 'on' : ''}"><span aria-hidden="true">${i}</span>${l}</a>`).join('')}
     <a href="#/host/calendar?add=1" class="host-cta">+ Бронь со звонка</a></nav>`;
 }
@@ -310,11 +310,18 @@ export async function renderBooking(main, id) {
   if (!guard()) return;
   const [b, props] = await Promise.all([api.get(`/api/host/bookings/${id}`), api.get('/api/host/properties')]);
   const ps = b.payment_summary;
+  // Оплата: запросить можно, только если что-то не оплачено и запрос ещё не ждёт гостя.
+  const depDue = b.deposit && b.deposit_status === 'DUE';
+  const reqPending = (b.payments || []).some((p) => p.status === 'requested');
+  const payBtn = reqPending ? '<button class="btn ghost" disabled title="Гость увидит кнопку «Оплатить» в брони">Запрос отправлен · ждём оплату</button>'
+    : ps.remaining > 0 ? '<button class="btn" id="payreq">Запросить оплату</button>'
+      : depDue ? '<button class="btn ghost" id="payreq">Запросить залог</button>' : '';
+  const cashBtn = ps.remaining > 0 || depDue ? '<button class="btn ghost" id="cash">Отметить оплату</button>' : '';
   const act = (name, label, cls = 'ghost') => `<button class="btn ${cls}" data-act="${name}">${label}</button>`;
   const extra = {
     PENDING: ['<button class="btn ghost" id="alt">Предложить другое</button>'],
-    CONFIRMED: [`<button class="btn${b.payment_status === 'PAID' ? ' ghost' : ''}" id="payreq">Запросить оплату</button>`, '<button class="btn ghost" id="cash">Отметить оплату</button>', act('send_instructions', 'Отправить инструкцию')],
-    CHECKED_IN: [`<button class="btn${b.payment_status === 'PAID' ? ' ghost' : ''}" id="payreq">Запросить оплату</button>`, '<button class="btn ghost" id="cash">Отметить оплату</button>'],
+    CONFIRMED: [payBtn, cashBtn, act('send_instructions', 'Отправить инструкцию')],
+    CHECKED_IN: [payBtn, cashBtn],
     COMPLETED: [b.cleaned ? '' : act('ready', 'Объект готов к заезду', ''), b.deposit_status === 'HELD' && !b.dispute ? '<button class="btn ghost" id="depret">Вернуть залог</button>' : ''],
   }[b.status] || [];
   const actions = [...bookingActions(b).map(([k, l, c]) => act(k, l, c)), ...extra];
@@ -358,9 +365,9 @@ export async function renderBooking(main, id) {
   $$('[data-mod]').forEach((btn) => { btn.onclick = () => busy(btn, async () => { try { await api.post(`/api/modifications/${btn.dataset.mod}/answer`, { accept: btn.dataset.a === '1' }); reload(); } catch (err) { toast(err.message); } }); });
   $('#savenote').onclick = () => busy($('#savenote'), async () => { await api.post(`/api/host/bookings/${id}/note`, { text: $('#note').value }); toast('Заметка сохранена'); });
   const payreq = $('#payreq');
-  if (payreq) payreq.onclick = () => modal(`<h2>Запрос на оплату</h2><p>Гость увидит запрос в чате и в брони: аренда ${money(ps.remaining)}. Деньги подержит lalafo и переведёт вам через 24 часа после заезда.</p>
+  if (payreq) payreq.onclick = () => modal(`<h2>Запрос на оплату</h2><p>${ps.remaining > 0 ? `Гость увидит запрос в чате и в брони: аренда ${money(ps.remaining)}. Деньги подержит lalafo и переведёт вам через 24 часа после заезда.` : 'Аренда уже оплачена. Можно запросить только залог.'}</p>
     <div class="row"><label class="check"><input type="radio" name="m" value="qr" checked>QR-код</label><label class="check"><input type="radio" name="m" value="mbank">MBANK</label><label class="check"><input type="radio" name="m" value="odengi">О!Деньги</label><label class="check"><input type="radio" name="m" value="visa">Карта VISA</label></div>
-    ${b.deposit && b.deposit_status === 'DUE' ? `<label class="check" style="margin-top:8px"><input type="checkbox" id="dep">Запросить залог ${money(b.deposit)} сейчас</label><p class="small muted" style="margin:4px 0 0">Обычно залог берут при заселении: отметьте «Отметить оплату → Залог получен», а после выезда — «Вернуть залог».</p>` : ''}
+    ${b.deposit && b.deposit_status === 'DUE' ? `<label class="check" style="margin-top:8px"><input type="checkbox" id="dep"${ps.remaining > 0 ? '' : ' checked'}>Запросить залог ${money(b.deposit)} сейчас</label><p class="small muted" style="margin:4px 0 0">Обычно залог берут при заселении: отметьте «Отметить оплату → Залог получен», а после выезда — «Вернуть залог».</p>` : ''}
     <p class="small muted">Симуляция: деньги не списываются, банк не подключён.</p><div class="row"><button class="btn" id="send">Отправить запрос</button><button class="btn ghost" data-close>Отмена</button></div>`,
   { onOpen: (sh, close) => { $('#send', sh).onclick = () => busy($('#send', sh), async () => { try { await api.post(`/api/host/bookings/${id}/payment-request`, { method: $('input[name=m]:checked', sh).value, include_deposit: !!($('#dep', sh) || {}).checked }); close(); toast('Запрос отправлен гостю'); reload(); } catch (err) { toast(err.message); } }); } });
   const cash = $('#cash');
@@ -464,4 +471,28 @@ export async function renderReviews(main) {
     <div class="stack">${items.length ? items.map((r) => `<div class="card"><div class="row between"><b>${esc(r.author)} · ${esc(r.property)}</b><span class="stars">${'★'.repeat(r.rating)}</span></div><p>${esc(r.text)}</p>
     ${r.owner_reply ? `<div class="small"><b>Ваш ответ:</b> ${esc(r.owner_reply)}</div>` : `<form class="row" data-reply="${r.id}"><input name="text" class="grow" maxlength="1000" placeholder="Ответить гостю" required><button class="btn small">Ответить</button></form>`}</div>`).join('') : '<p class="muted">Отзывов пока нет</p>'}</div>`;
   $$('[data-reply]').forEach((form) => { form.onsubmit = (e) => { e.preventDefault(); busy(e.submitter, async () => { await api.post(`/api/host/reviews/${form.dataset.reply}/reply`, { text: form.text.value }); renderReviews(main); }); }; });
+}
+
+// «Деньги» — кошелёк хозяина, как личный кабинет на маркетплейсах: где сейчас деньги каждой брони.
+export async function renderMoney(main) {
+  if (!guard()) return;
+  const m = await api.get('/api/host/money');
+  const when = (iso) => (iso ? `${fmtDay(dayOf(iso))}, ${hhmm(iso)}` : '');
+  const list = (rows, note) => (rows.length ? `<div class="money-list">${rows.map((r) => `<a class="money-row" href="#/host/bookings/${r.booking_id}">
+      <span><b>${esc(r.guest)}</b> · ${esc(r.property)}<small>${esc(r.code)} · ${esc(r.stay)}${note(r)}</small></span><b>${money(r.amount)}</b></a>`).join('')}</div>`
+    : '<p class="small muted" style="margin:4px 0 0">Пусто</p>');
+  main.innerHTML = nav('#/host/money') + `<h2>Деньги</h2>
+    <p class="small muted">Гость платит через lalafo. Деньги лежат у lalafo до заезда и ещё 24 часа — потом переходят вам. Демо: настоящих переводов нет.</p>
+    <div class="money-tiles">
+      <div class="money-tile ok"><span>На вашем балансе</span><b>${money(m.balance)}</b><small>Выплачено по безопасной сделке</small></div>
+      <div class="money-tile hold"><span>У lalafo</span><b>${money(m.held)}</b><small>Придут после заезда гостей</small></div>
+      <div class="money-tile ${m.frozen ? 'warn' : ''}"><span>Заморожено спором</span><b>${money(m.frozen)}</b><small>Ждём решения поддержки</small></div>
+      <div class="money-tile"><span>Ждём оплату</span><b>${money(m.awaiting)}</b><small>Подтверждены, гость ещё не заплатил</small></div>
+    </div>
+    <button class="btn ghost" disabled title="После интеграции с lalafo">Вывести на карту · после интеграции</button>
+    <div class="card"><h3>🛡 У lalafo — придут вам</h3>${list(m.items.held, (r) => ` · переведём ${when(r.when)}`)}</div>
+    ${m.items.frozen.length ? `<div class="card"><h3>❄️ Заморожено спором</h3>${list(m.items.frozen, () => ' · ответьте гостю в чате')}</div>` : ''}
+    <div class="card"><h3>💳 Ждём оплату</h3>${list(m.items.awaiting, () => ' · нажмите в брони «Запросить оплату»')}</div>
+    <div class="card"><h3>✅ Выплачено вам</h3>${list(m.items.released, (r) => (r.when ? ` · ${when(r.when)}` : ''))}</div>
+    ${m.items.direct.length ? `<div class="card"><h3>💵 Наличными напрямую</h3><p class="small muted" style="margin:0 0 6px">Без защиты lalafo: деньги сразу у вас.</p>${list(m.items.direct, () => '')}</div>` : ''}`;
 }

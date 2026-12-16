@@ -155,6 +155,24 @@ class WeekendPrice(Strict):
     price_weekend: int = Field(ge=0, le=1_000_000)
 
 
+class PropertyCreate(Strict):
+    """Новое объявление посуточно: только то, без чего гость не забронирует."""
+    name: str = Field(min_length=3, max_length=120)
+    kind: str = Field(pattern=r"^(apartment|studio|house)$")
+    city: str = Field(pattern=r"^(Бишкек|Ош|Чолпон-Ата|Каракол)$")
+    district: str = Field(min_length=2, max_length=60)
+    address: str = Field(min_length=3, max_length=160)
+    rooms: int = Field(ge=1, le=10)
+    capacity: int = Field(ge=1, le=20)
+    price_daily: int = Field(ge=300, le=200_000)
+    price_weekend: int = Field(default=0, ge=0, le=200_000)
+    deposit: int = Field(default=0, ge=0, le=100_000)
+    description: str = Field(default="", max_length=2000)
+    rules: str = Field(default="", max_length=1000)
+    checkin_time: str = Field(default="14:00", pattern=HHMM)
+    checkout_time: str = Field(default="12:00", pattern=HHMM)
+
+
 class PropertyUpdate(Strict):
     name: str | None = Field(default=None, min_length=3, max_length=120)
     description: str | None = Field(default=None, max_length=4000)

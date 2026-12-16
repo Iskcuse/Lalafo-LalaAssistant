@@ -7,7 +7,7 @@ from datetime import date, datetime, time, timedelta
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import delete, or_, select
 
-from ..models import AvailabilityBlock, Booking, Conversation, PriceRule, Property, QuickReplyTemplate, Review
+from ..models import AvailabilityBlock, Booking, Conversation, Listing, PriceRule, Property, QuickReplyTemplate, Review
 from ..schemas import (
     Alternative,
     Block,
@@ -18,6 +18,7 @@ from ..schemas import (
     ManualPayment,
     Note,
     PaymentRequest,
+    PropertyCreate,
     PropertyUpdate,
     ReviewReply,
     Stay,
@@ -38,6 +39,57 @@ router = APIRouter(prefix="/api/host")
 
 def _my_properties(db, user) -> list[Property]:
     return list(db.scalars(select(Property).where(Property.owner_id == user.id).order_by(Property.id)))
+
+
+MAX_OWN_PROPERTIES = 3  # демо: не больше трёх своих объявлений на аккаунт
+
+
+@router.post("/properties", status_code=201)
+def create_property(body: PropertyCreate, user: CurrentUser, db: DB):
+    """«Сдать жильё»: объект + объявление посуточно. Фото — примеры по типу жилья (своих загрузок в демо нет)."""
+    from ..seed import _photos
+    if len(_my_properties(db, user)) >= MAX_OWN_PROPERTIES:
+        raise HTTPException(409, f"В демо можно добавить не больше {MAX_OWN_PROPERTIES} объявлений")
+    prop = Property(owner_id=user.id, **body.model_dump(), photos=_photos({"studio": "p2", "house": "p4"}.get(
+        body.kind, "p3" if body.rooms > 1 else "p1"), 3), included_guests=min(2, body.capacity),
+        amenities=["wifi", "kitchen"], cancellation_policy="flexible")
+    db.add(prop)
+    db.flush()
+    db.add(Listing(property_id=prop.id, title=f"{body.name} — посуточно", formats=["daily"]))
+    db.commit()
+    return property_full(prop, for_owner=True)
+
+
+@router.get("/money")
+def money(user: CurrentUser, db: DB):
+    """Кошелёк хозяина: где сейчас деньги каждой брони (безопасная сделка). Только просмотр — реальных выплат нет."""
+    now = utcnow()
+    ids = [p.id for p in _my_properties(db, user)]
+    bks = list(db.scalars(select(Booking).where(Booking.property_id.in_(ids)).order_by(Booking.start_at.desc()))) \
+        if ids else []
+
+    def row(b: Booking, amount: int, when: datetime | None = None) -> dict:
+        return {"booking_id": b.id, "code": b.code, "property": b.property.name, "guest": b.guest_name or "Гость",
+                "amount": amount, "when": when.isoformat() + "Z" if when else None, "stay": bsvc.when(b)}
+
+    held, frozen, released, direct, awaiting = [], [], [], [], []
+    for b in bks:
+        p = bsvc.payout(b, now)
+        if p["state"] == "HELD":
+            held.append(row(b, p["amount"], p["until"]))
+        elif p["state"] == "FROZEN":
+            frozen.append(row(b, p["amount"]))
+        elif p["state"] == "RELEASED":
+            released.append(row(b, p["amount"], p["at"]))
+        elif p["state"] == "DIRECT":
+            direct.append(row(b, psvc.paid_amount(b)))
+        elif b.status in ("CONFIRMED", "CHECKED_IN") and b.payment_status != "PAID":
+            awaiting.append(row(b, psvc.summary(b)["remaining"]))
+    held.sort(key=lambda r: r["when"] or "")
+    total = lambda rows: sum(r["amount"] for r in rows)  # noqa: E731
+    return {"balance": total(released), "held": total(held), "frozen": total(frozen), "awaiting": total(awaiting),
+            "direct": total(direct), "items": {"held": held, "frozen": frozen, "released": released[:20],
+                                               "direct": direct[:20], "awaiting": awaiting}}
 
 
 @router.get("/overview")

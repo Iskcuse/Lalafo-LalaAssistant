@@ -574,3 +574,27 @@ main > h1:first-child { margin-top: 10px; }
 @media (max-width: 600px) { #notif-list { width: min(340px, calc(100vw - 24px)); } }
 .legend.host i.today { background: #fff; box-shadow: inset 0 3px 0 var(--green); }
 .legend.host i.part { background: linear-gradient(180deg, #fff 50%, #2f9e6b 50%); }
+/* Кошелёк хозяина */
+.money-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 14px 0 12px; }
+.money-tile { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: #fff; display: flex; flex-direction: column; gap: 4px; }
+.money-tile span { font-size: 13px; color: var(--muted); }
+.money-tile b { font-size: 22px; }
+.money-tile small { font-size: 12px; color: var(--muted); }
+.money-tile.ok { background: #ecf8f0; border-color: #8fd3a8; }
+.money-tile.hold { background: #f2f7ff; border-color: #b9d2f5; }
+.money-tile.warn { background: #fff4e5; border-color: #f2c47e; }
+.money-list { display: flex; flex-direction: column; }
+.money-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); color: var(--ink); }
+.money-row:last-child { border-bottom: 0; }
+.money-row:hover { text-decoration: none; background: var(--bg-2); }
+.money-row small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+@media (max-width: 760px) { .money-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .money-tile b { font-size: 18px; } }
+/* Подсказки-вопросы в окне Lala: полоса прокрутки не закрывает текст */
+.ai-chips { scrollbar-width: none; }
+.ai-chips::-webkit-scrollbar { display: none; }
+.post-form { max-width: 760px; margin-top: 14px; }
+.post-form textarea { min-height: 80px; }
+@media (max-width: 600px) { .post-form .grid3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+/* Карточки в поиске чуть ниже: на экране видно больше объявлений, листать легче */
+.lcard .ph { aspect-ratio: 16/10; }
+@media (min-width: 901px) { .lcard .lc-body { padding-bottom: 8px; } }

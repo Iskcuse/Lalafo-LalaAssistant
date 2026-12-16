@@ -2,7 +2,7 @@
 // Это не копия сайта lalafo: свои вёрстка и иллюстрации, работает только раздел аренды.
 import { api } from '../api.js';
 import { session } from '../session.js';
-import { $, demoNotice, esc } from '../ui.js';
+import { $, busy, demoNotice, esc, toast } from '../ui.js';
 import { cardHtml, bindFavorites } from './search.js';
 
 const CATEGORIES = [
@@ -41,22 +41,52 @@ export async function render(main) {
 
 // «+ Сдать жильё»: как хозяин подключает посуточную аренду. Публикации объявлений в демо нет — честно говорим об этом.
 export async function renderPost(main) {
-  let props = [];
-  if (session.user) { try { props = await api.get('/api/host/properties'); } catch { props = []; } }
-  const has = props.length > 0;
+  // «Сдать жильё»: настоящая форма — объявление сразу появляется в поиске, а вы становитесь хозяином со своим кабинетом.
   main.innerHTML = `<div class="post-page">
     <div class="crumbs"><a href="#/">Главная</a> › Сдать жильё</div>
-    <h1>Сдать жильё посуточно на lalafo</h1>
-    <p class="muted">Подключите бронирование к своему объявлению — гости увидят календарь, точную цену и смогут оставить заявку без звонков.</p>
-    <ol class="post-steps">
-      <li><b>Объявление.</b> Квартира или дом в разделе «Недвижимость → Посуточная аренда» на lalafo.</li>
-      <li><b>Цены и правила.</b> Цена за ночь, выходные, залог, время заезда, условия отмены.</li>
-      <li><b>Календарь.</b> Отметьте занятые даты — брони со звонков и WhatsApp тоже ведутся здесь.</li>
-      <li><b>Заявки.</b> Подтверждаете сами, деньги гостя держит lalafo до заезда (безопасная сделка).</li>
-    </ol>
-    <div class="alert info">В демо создать новое объявление нельзя — подключение к настоящему lalafo появится после интеграции. Кабинет хозяина можно посмотреть на готовых объектах.</div>
-    <div class="row" style="margin-top:12px">${has
-      ? '<a class="btn" href="#/host/properties">Мои объекты</a><a class="btn ghost" href="#/host">Кабинет хозяина</a>'
-      : `<a class="btn" href="#/login?next=%23%2Fhost">${session.user ? 'Войти как демо-хозяин' : 'Войти'}</a><span class="small muted">На странице входа нажмите «Войти как хозяин»</span>`}</div>
+    <h1>Сдать жильё посуточно</h1>
+    <p class="muted">Заполните главное — объявление сразу появится в поиске с календарём и точной ценой. Заявки подтверждаете сами, деньги гостя держит lalafo до заезда.</p>
+    ${session.user ? `<form id="post-form" class="card stack post-form">
+      <label class="field">Название<input name="name" required minlength="3" maxlength="120" placeholder="Например: Светлая квартира у парка Панфилова"></label>
+      <div class="grid3">
+        <label class="field">Тип<select name="kind"><option value="apartment">Квартира</option><option value="studio">Студия</option><option value="house">Дом</option></select></label>
+        <label class="field">Комнат<input name="rooms" type="number" min="1" max="10" value="1" required></label>
+        <label class="field">Гостей до<input name="capacity" type="number" min="1" max="20" value="2" required></label>
+      </div>
+      <div class="grid3">
+        <label class="field">Город<select name="city"><option>Бишкек</option><option>Ош</option><option>Чолпон-Ата</option><option>Каракол</option></select></label>
+        <label class="field">Район<input name="district" required minlength="2" maxlength="60" placeholder="Центр"></label>
+        <label class="field">Адрес<input name="address" required minlength="3" maxlength="160" placeholder="ул. Токтогула, 100"></label>
+      </div>
+      <div class="grid3">
+        <label class="field">Цена за ночь, сом<input name="price_daily" type="number" min="300" max="200000" value="2500" required></label>
+        <label class="field">Цена пт и сб, сом<input name="price_weekend" type="number" min="0" max="200000" placeholder="как обычно"></label>
+        <label class="field">Залог, сом<input name="deposit" type="number" min="0" max="100000" placeholder="0"></label>
+      </div>
+      <div class="grid3">
+        <label class="field">Заезд с<input name="checkin_time" type="time" value="14:00" required></label>
+        <label class="field">Выезд до<input name="checkout_time" type="time" value="12:00" required></label>
+      </div>
+      <label class="field">Описание<textarea name="description" maxlength="2000" placeholder="Что рядом, что есть в квартире"></textarea></label>
+      <label class="field">Правила<input name="rules" maxlength="1000" placeholder="Не курить. Тишина после 23:00"></label>
+      <p class="small muted" style="margin:0">Фото в демо — примеры по типу жилья. Загрузка своих фото — как в обычной подаче объявления lalafo.</p>
+      <div id="post-err"></div>
+      <div class="row"><button class="btn" id="post-btn">Опубликовать</button><a class="btn ghost" href="#/host/properties">Мои объекты</a></div>
+    </form>` : `<div class="alert info">Чтобы сдать жильё, войдите — можно новым демо-аккаунтом в один клик.</div>
+      <div class="row"><a class="btn" href="#/login?next=%23%2Fpost">Войти</a></div>`}
   </div>`;
+  const form = $('#post-form');
+  if (!form) return;
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    busy($('#post-btn'), async () => {
+      const d = Object.fromEntries(new FormData(form));
+      for (const k of ['rooms', 'capacity', 'price_daily', 'price_weekend', 'deposit']) d[k] = Number(d[k] || 0);
+      try {
+        const p = await api.post('/api/host/properties', d);
+        toast('Объявление опубликовано — оно уже в поиске');
+        location.hash = `#/host/properties/${p.id}`;
+      } catch (err) { $('#post-err').innerHTML = `<div class="alert err">${esc(err.message)}</div>`; }
+    });
+  };
 }

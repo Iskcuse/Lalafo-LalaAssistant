@@ -3,19 +3,19 @@ from __future__ import annotations
 
 from datetime import date
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import Field
 from sqlalchemy import func, select, update
 
 from ..models import AssistantMessage, DateWatch, Listing, Property
 from ..schemas import Strict
-from ..security import DB, CurrentUser, RateLimiter
+from ..security import DB, CurrentUser, RateLimiter, client_ip
 from ..services import assistant as ai
 from ..timeutil import fmt_date, local_today, utcnow
 
 router = APIRouter(prefix="/api/assistant", tags=["assistant"])
-ASK_LIMIT = 25  # вопросов за 10 минут на пользователя — защита сервера от спама
+ASK_LIMIT = 25  # вопросов за 10 минут на человека (пользователь + IP) — защита сервера от спама
 _ask_limit = RateLimiter(limit=ASK_LIMIT, window=600)
 
 
@@ -123,9 +123,11 @@ def mark_read(user: CurrentUser, db: DB):
 
 
 @router.post("/messages")
-def ask(body: Ask, user: CurrentUser, db: DB):
-    if not _ask_limit.check(f"user:{user.id}"):
-        wait = _ask_limit.retry_after(f"user:{user.id}")
+def ask(body: Ask, user: CurrentUser, db: DB, request: Request):
+    # Лимит на человека: пользователь + IP. Общий демо-аккаунт жюри не упрётся в один лимит на всех.
+    key = f"user:{user.id}:{client_ip(request)}"
+    if not _ask_limit.check(key):
+        wait = _ask_limit.retry_after(key)
         return JSONResponse(status_code=429, headers={"Retry-After": str(wait)}, content={
             "detail": f"Слишком много вопросов подряд ({ASK_LIMIT} за 10 минут). "
                       f"Можно снова через {wait // 60}:{wait % 60:02d}",
