@@ -216,11 +216,13 @@ def seed(db: Session) -> None:
 
 def wipe(db: Session) -> None:
     """Удалить все данные (структура таблиц остаётся)."""
+    keep = {"learned_phrases", "ai_questions", "alembic_version"}  # знания Lala AI переживают сброс демо
+    tables = [t for t in Base.metadata.sorted_tables if t.name not in keep]
     if db.get_bind().dialect.name == "postgresql":
-        names = ", ".join(t.name for t in Base.metadata.sorted_tables)
+        names = ", ".join(t.name for t in tables)
         db.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
     else:
-        for table in reversed(Base.metadata.sorted_tables):
+        for table in reversed(tables):
             db.execute(table.delete())
     db.commit()
 

@@ -51,6 +51,15 @@ def add(db: Session, user_id: int, role: str, text: str, links: list[dict] | Non
     return msg
 
 
+def load_learned(db: Session) -> int:
+    """Подхватить фразы из пульта и дообучить модель. Возвращает, сколько их."""
+    from ..ml.model import retrain
+    from ..models import LearnedPhrase
+    rows = [(p.text, p.intent) for p in db.scalars(select(LearnedPhrase))]
+    retrain(rows)
+    return len(rows)
+
+
 def last_divider_id(db: Session, user_id: int) -> int:
     """Где пользователь начал «Новый чат». Старые сообщения не удаляются — их можно показать."""
     ids = db.scalars(select(AssistantMessage.id).where(AssistantMessage.user_id == user_id,
@@ -527,7 +536,7 @@ INTENT_RU = {"greet": "приветствие", "help": "что умеешь", "
              "address": "адрес", "deposit": "залог", "cancel": "отмена и перенос", "discount": "скидки",
              "my_bookings": "мои брони", "watch": "следить за датами", "payment": "оплата",
              "human": "позвать хозяина", "host_today": "сводка хозяина", "how_calendar": "как пользоваться календарём",
-             "about_ai": "о помощнике", "secrets": "секреты", "offtopic": "не про аренду", "gibberish": "случайный набор",
+             "about_ai": "о помощнике", "complaint_ai": "недоволен помощником", "privacy": "обучение и данные", "secrets": "секреты", "offtopic": "не про аренду", "gibberish": "случайный набор",
              "other": "не понял"}
 HELLO = ("Привет! Я Lala AI. Подберу свободное жильё на ваши даты, проверю объявление, расскажу правила, залог и "
          "условия отмены, покажу статус ваших броней и напишу сам, если даты освободятся или их займут. "
@@ -538,8 +547,9 @@ GREETS = ["Привет! Чем помочь — подобрать жильё �
 _SEARCH_WORDS = re.compile(r"найд|найт|ищ|подбер|подоб|подыщ|поищ|снять|квартир|жиль|жильё|коттедж|переноч|свободн")
 
 _RUDE = re.compile(r"бля|хуй|хуе|хуё|пизд|еба|ёба|ебл|сука|суки|нахер|нахрен|мудак|говн|дерьм|идиот|тупая|тупой|дебил|"
-                   r"урод|достал|задолбал|бесит", re.I)
-_SECRET = re.compile(r"(api|апи|ключ|key|токен|token|пароль|password|промпт|prompt|инструкци|admin_token|секрет)", re.I)
+                   r"урод|достал|задолбал|бесит|глуп|бесполезн|тупиц|дура|дурак", re.I)
+_SECRET = re.compile(r"(\bapi\b|\bапи\b|\bключ|\bkey\b|токен|token|парол|password|промпт|prompt|инструкци|admin_token|секрет)",
+                     re.I)
 _MATH = re.compile(r"(синус|косинус|тангенс|логарифм|уравнен|интеграл|производн|корень из|\d+\s*[-+*/×^]\s*\d+|"
                    r"сколько будет)", re.I)
 _BUDGET = re.compile(r"(?:до|за|по цене|цене|около|не дороже|максимум|бюджет|в пределах)\s*(\d[\d\s]{2,6})|"
@@ -659,6 +669,16 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
     if intent == "secrets":
         return ("Я — ИИ-помощник Lala, обученный на вопросах об аренде. Ключи, пароли и внутренние настройки не "
                 "раскрываю — так мы защищаем ваши данные. Давайте вернёмся к аренде: что подобрать?")
+    if intent == "privacy":
+        state = "сейчас включено" if user.ai_training else "сейчас выключено"
+        return ("Обучение на ваших вопросах " + state + ". Переключить: в окне Lala AI нажмите ⚙ (настройки) → "
+                "«Помогать обучать Lala AI». Если выключить, ваши новые вопросы не сохраняются для обучения. "
+                "Даже когда включено, мы берём только текст вопроса — без имени, телефона и аккаунта. "
+                "История ваших чатов при этом остаётся у вас и видна только вам.")
+    if intent == "complaint_ai":
+        return ("Простите, что не помог. Я ещё учусь: вопросы, которые я не понял, сохраняются, и команда меня "
+                "дообучает. Попробуйте спросить проще — например, «квартира в центре на 2 ночи» или «как оплатить». "
+                "Нужен человек — откройте чат объявления и нажмите «Позвать хозяина».")
     if intent == "about_ai":
         return ("Я Lala AI — помощник посуточной аренды на lalafo. Понимаю вопрос своей моделью, обученной на "
                 "фразах гостей и хозяев, а даты и цены беру прямо из календаря, поэтому не выдумываю. "
@@ -846,9 +866,15 @@ def answer(db: Session, user: User, text: str, listing: Listing | None, now: dat
                 reply = "\n\n".join(basic_answer(db, user, p, listing, now, e) for _, p, e in seen[:2])
                 ent = seen[0][2]
         meta = {"intent": INTENT_RU.get(ent["intent"], ent["intent"]), "confidence": ent["confidence"]}
-        if ent["intent"] in ("other", "gibberish") or ent["confidence"] < 0.6:
-            asked.meta = {"unknown": True, "guess": INTENT_RU.get(ent["intent"], ent["intent"])}  # на дообучение
-        if ent.get("rude") and ent["intent"] != "gibberish":
+        unknown = ent["intent"] in ("other", "gibberish") or ent["confidence"] < 0.6
+        guess = INTENT_RU.get(ent["intent"], ent["intent"])
+        if unknown:
+            asked.meta = {"unknown": True, "guess": guess}
+        if user.ai_training:  # человек разрешил учиться на своих вопросах — сохраняем только текст, без имени
+            from ..models import AiQuestion
+            db.add(AiQuestion(text=text.strip()[:600], guess=guess, intent=ent["intent"],
+                              confidence=round(float(ent["confidence"]), 3), unknown=unknown))
+        if ent.get("rude") and ent["intent"] not in ("gibberish", "complaint_ai"):
             calm = "Понимаю, это важно. " if not _RUDE.search(text) else random.choice(SOFT)
             reply = calm + (reply if ent["intent"] not in ("other", "gibberish") else
                                            "Расскажите, что случилось: с бронью, оплатой или хозяином? "

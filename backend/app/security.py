@@ -134,6 +134,15 @@ class RateLimiter:
             hits.append(now)
             return True
 
+    def retry_after(self, key: str) -> int:
+        """Через сколько секунд освободится место в окне."""
+        now = time.monotonic()
+        with self._lock:
+            hits = self._hits.get(key)
+            if not hits or len(hits) < self.limit:
+                return 0
+            return max(1, int(self.window - (now - hits[0])) + 1)
+
     def reset(self) -> None:
         with self._lock:
             self._hits.clear()

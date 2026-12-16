@@ -62,6 +62,9 @@ async def lifespan(app: FastAPI):
                 wipe(db)
                 log.info("demo data reset on start")
             seed_if_empty(db)
+    from .services.assistant import load_learned
+    with SessionLocal() as db:
+        load_learned(db)  # Lala AI: дообучиться на фразах, размеченных в пульте
     task = asyncio.create_task(expiry_loop())
     yield
     task.cancel()

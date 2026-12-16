@@ -144,8 +144,10 @@ def test_requires_login_and_rate_limit(anon, guest):
     assert anon.get("/api/assistant").status_code == 401
     ai_router = __import__("app.routers.assistant", fromlist=["_ask_limit"])
     ai_router._ask_limit.reset()
-    codes = [guest.post("/api/assistant/messages", {"text": "привет"}).status_code for _ in range(22)]
-    assert codes[0] == 200 and codes[-1] == 429
+    rs = [guest.post("/api/assistant/messages", {"text": "привет"}) for _ in range(ai_router.ASK_LIMIT + 1)]
+    assert rs[0].status_code == 200 and rs[-2].status_code == 200 and rs[-1].status_code == 429
+    body = rs[-1].json()
+    assert 500 <= body["retry_after"] <= 601 and "Можно снова через" in body["detail"]
     ai_router._ask_limit.reset()
 
 
@@ -182,12 +184,15 @@ def test_smart_answers_for_common_questions(guest):
 def test_new_chat_keeps_history(guest):
     _ask(guest, "привет")
     r = guest.post("/api/assistant/new").json()
-    assert r["messages"] == [] and r["has_older"]
+    assert r["messages"] == [] and r["has_older"] and r["current"]
     _ask(guest, "что ты умеешь")
     cur = guest.get("/api/assistant").json()
     assert all(m["text"] != "привет" for m in cur["messages"])
-    full = guest.get("/api/assistant?history=true").json()
-    assert any(m["text"] == "привет" for m in full["messages"])
+    items = guest.get("/api/assistant/chats").json()["items"]
+    assert len(items) == 2 and items[0]["current"] and items[1]["title"] == "привет"
+    old = guest.get(f"/api/assistant?chat={items[1]['chat']}").json()
+    assert not old["current"] and any(m["text"] == "привет" for m in old["messages"])
+    assert all(m["text"] != "что ты умеешь" for m in old["messages"])
 
 
 def test_host_summary_lists_requests(guest, host, today):
@@ -214,3 +219,48 @@ def test_unknown_words_not_guessed_and_logged_for_training(guest, _app):
     finally:
         admin.settings = config.settings
     assert any(x["text"] == "Я хочу кушать" for x in items)
+
+
+def test_team_teaches_model_in_admin_panel(guest, _app):
+    from dataclasses import replace
+
+    from app import config
+    from app.ml import model
+    from app.routers import admin
+    assert "Не понял" in _ask(guest, "хочу шашлык на мангале")
+    admin.settings = replace(config.settings, admin_token="t")
+    h = {"X-Admin-Token": "t"}
+    try:
+        items = guest.get("/api/admin/unknown-questions", headers=h).json()["items"]
+        assert any(x["text"] == "хочу шашлык на мангале" for x in items)
+        r = guest.c.post("/api/admin/learn", json={"text": "хочу шашлык на мангале", "intent": "rules"},
+                         headers=h | {"X-Requested-With": "lala"}).json()
+        assert r["now"] == "rules" and r["learned"] == 1
+        assert "правила" in _ask(guest, "хочу шашлык на мангале").lower()
+        exp = guest.get("/api/admin/learned", headers=h).json()
+        assert 'INTENTS["rules"]' in exp["dataset_snippet"]
+        left = guest.get("/api/admin/unknown-questions", headers=h).json()["items"]
+        assert all(x["text"] != "хочу шашлык на мангале" for x in left)
+    finally:
+        admin.settings = config.settings
+        model.retrain([])
+
+
+def test_training_toggle_controls_what_is_stored(guest, _app):
+    from sqlalchemy import func, select
+
+    from app.db import SessionLocal
+    from app.models import AiQuestion
+
+    def stored():
+        with SessionLocal() as db:
+            return db.scalar(select(func.count(AiQuestion.id)))
+    assert guest.get("/api/assistant/settings").json()["training"] is True
+    _ask(guest, "сколько стоит квартира")
+    assert stored() == 1
+    assert "сейчас включено" in _ask(guest, "Как выключить обучение на моих чатах?")
+    assert guest.post("/api/assistant/settings", {"training": False}).json()["training"] is False
+    before = stored()
+    _ask(guest, "сколько стоит квартира")
+    assert stored() == before
+    assert "сейчас выключено" in _ask(guest, "как выклюить обучени")

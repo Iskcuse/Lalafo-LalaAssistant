@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import date
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import Field
 from sqlalchemy import func, select, update
 
@@ -14,7 +15,8 @@ from ..services import assistant as ai
 from ..timeutil import fmt_date, local_today, utcnow
 
 router = APIRouter(prefix="/api/assistant", tags=["assistant"])
-_ask_limit = RateLimiter(limit=20, window=600)  # не больше 20 вопросов за 10 минут на пользователя
+ASK_LIMIT = 25  # вопросов за 10 минут на пользователя — защита сервера от спама
+_ask_limit = RateLimiter(limit=ASK_LIMIT, window=600)
 
 
 class Ask(Strict):
@@ -29,23 +31,69 @@ class Watch(Strict):
     guests: int = Field(1, ge=1, le=30)
 
 
-def _state(db, user, history: bool = False) -> dict:
-    """По умолчанию — только текущий разговор (после «Новый чат»); history=1 — и прошлые."""
-    since = 0 if history else ai.last_divider_id(db, user.id)
-    msgs = list(db.scalars(select(AssistantMessage).where(AssistantMessage.user_id == user.id,
-                                                          AssistantMessage.id > since)
-                           .order_by(AssistantMessage.id.desc()).limit(80 if history else 40)))[::-1]
+def _dividers(db, user) -> list[int]:
+    return list(db.scalars(select(AssistantMessage.id).where(AssistantMessage.user_id == user.id,
+                                                             AssistantMessage.role == "event",
+                                                             AssistantMessage.text == ai.DIVIDER)
+                           .order_by(AssistantMessage.id)))
+
+
+def _state(db, user, chat: int | None = None) -> dict:
+    """Текущий разговор (после последнего «Новый чат») или прошлый чат: chat = id его начала (0 — самый первый)."""
+    divs = _dividers(db, user)
+    current = divs[-1] if divs else 0
+    start = current if chat is None else chat
+    later = [d for d in divs if d > start]
+    q = select(AssistantMessage).where(AssistantMessage.user_id == user.id, AssistantMessage.id > start)
+    if later:
+        q = q.where(AssistantMessage.id < later[0])
+    msgs = list(db.scalars(q.order_by(AssistantMessage.id.desc()).limit(60)))[::-1]
     unread = db.scalar(select(func.count(AssistantMessage.id)).where(AssistantMessage.user_id == user.id,
                                                                      AssistantMessage.is_read.is_(False))) or 0
-    older = bool(since) and not history
     is_host = bool(db.scalar(select(Property.id).where(Property.owner_id == user.id).limit(1)))
-    return {"mode": ai.mode(), "unread": unread, "has_older": older, "is_host": is_host,
+    return {"mode": ai.mode(), "unread": unread, "chat": start, "current": start == current,
+            "training": user.ai_training, "chats_count": len(divs) + 1, "is_host": is_host, "has_older": bool(divs),
             "messages": [ai.message_dict(m) for m in msgs]}
 
 
 @router.get("")
-def feed(user: CurrentUser, db: DB, history: bool = False):
-    return _state(db, user, history)
+def feed(user: CurrentUser, db: DB, chat: int | None = None):
+    return _state(db, user, chat)
+
+
+@router.get("/chats")
+def chats(user: CurrentUser, db: DB):
+    """Список разговоров: «Чат 1», «Чат 2»… — название по первому вопросу."""
+    starts = [0, *_dividers(db, user)]
+    out = []
+    for i, start in enumerate(starts):
+        end = starts[i + 1] if i + 1 < len(starts) else None
+        q = select(AssistantMessage).where(AssistantMessage.user_id == user.id, AssistantMessage.id > start,
+                                           AssistantMessage.role == "user")
+        if end:
+            q = q.where(AssistantMessage.id < end)
+        first = db.scalars(q.order_by(AssistantMessage.id).limit(1)).first()
+        n = db.scalar(select(func.count()).select_from(q.subquery())) or 0
+        out.append({"chat": start, "title": (first.text[:60] if first else "Без вопросов"), "questions": n,
+                    "at": (first.created_at.isoformat() + "Z") if first else None, "current": i == len(starts) - 1})
+    return {"items": out[::-1]}
+
+
+class Settings(Strict):
+    training: bool
+
+
+@router.get("/settings")
+def get_settings(user: CurrentUser):
+    return {"training": user.ai_training}
+
+
+@router.post("/settings")
+def set_settings(body: Settings, user: CurrentUser, db: DB):
+    """Тумблер «Помогать обучать Lala AI»: выключен — новые вопросы не сохраняются для обучения."""
+    user.ai_training = body.training
+    db.commit()
+    return {"training": user.ai_training}
 
 
 @router.post("/new")
@@ -77,7 +125,11 @@ def mark_read(user: CurrentUser, db: DB):
 @router.post("/messages")
 def ask(body: Ask, user: CurrentUser, db: DB):
     if not _ask_limit.check(f"user:{user.id}"):
-        raise HTTPException(429, "Слишком много вопросов подряд. Подождите пару минут")
+        wait = _ask_limit.retry_after(f"user:{user.id}")
+        return JSONResponse(status_code=429, headers={"Retry-After": str(wait)}, content={
+            "detail": f"Слишком много вопросов подряд ({ASK_LIMIT} за 10 минут). "
+                      f"Можно снова через {wait // 60}:{wait % 60:02d}",
+            "retry_after": wait})
     listing = db.get(Listing, body.listing_id) if body.listing_id else None
     reply = ai.answer(db, user, body.text.strip(), listing, utcnow())
     db.commit()

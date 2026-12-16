@@ -5,7 +5,9 @@ import { api } from './api.js';
 import { $, esc } from './ui.js';
 import { session } from './session.js';
 
-const state = { open: false, unread: 0, mode: 'basic', messages: [], busy: false, lastEvent: 0, hasOlder: false, history: false, isHost: false };
+const state = { open: false, unread: 0, mode: 'basic', messages: [], busy: false, lastEvent: 0, hasOlder: false, chat: null, current: true, view: 'chat', chats: [], isHost: false, cooldownUntil: 0, training: true };
+let cooldownTimer = null;
+const mmss = (ms) => { const t = Math.ceil(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 const DIVIDER = '— Новый разговор —';
 
 const SPARK = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2l1.9 5.6L19.5 9.5l-5.6 1.9L12 17l-1.9-5.6L4.5 9.5l5.6-1.9L12 2zm7 11l.95 2.55L22.5 16.5l-2.55.95L19 20l-.95-2.55L15.5 16.5l2.55-.95L19 13zM6 15l.7 1.8 1.8.7-1.8.7L6 20l-.7-1.8-1.8-.7 1.8-.7L6 15z"/></svg>';
@@ -45,30 +47,80 @@ function bubble(m) {
   return `<div class="ai-msg ${m.role}">${label}${formatText(m.text)}${links}${meta}</div>`;
 }
 
+function cooling() { return state.cooldownUntil > Date.now(); }
+
+// Лимит вопросов: показываем настоящий таймер в поле ввода, по окончании поле снова активно.
+function startCooldown(seconds) {
+  state.cooldownUntil = Date.now() + seconds * 1000;
+  clearInterval(cooldownTimer);
+  cooldownTimer = setInterval(() => {
+    const input = $('#ai-input');
+    if (!cooling()) { clearInterval(cooldownTimer); state.cooldownUntil = 0; renderPanel(); return; }
+    if (input) input.placeholder = `⏳ Можно снова через ${mmss(state.cooldownUntil - Date.now())}`;
+  }, 1000);
+}
+
+// Настройки: можно ли учиться на вопросах этого человека. Только текст, без имени и аккаунта.
+function settingsView() {
+  return `<div class="ai-settings">
+    <h3>Настройки Lala AI</h3>
+    <label class="ai-switch"><input type="checkbox" id="ai-train" ${state.training ? 'checked' : ''}><span></span>
+      <div><b>Помогать обучать Lala AI</b><small>Ваши вопросы помощнику (только текст — без имени, телефона и аккаунта) помогают команде учить модель понимать людей лучше. Выключите — новые вопросы не будут сохраняться для обучения.</small></div></label>
+    <p class="small muted">История ваших чатов видна только вам и остаётся в «☰ Чаты».</p>
+    <button class="btn ghost wide" id="ai-set-back">Готово</button></div>`;
+}
+
+// Список разговоров: «Чат 3 · текущий», «Чат 2», «Чат 1» — название по первому вопросу.
+function chatList() {
+  const n = state.chats.length;
+  if (!n) return '<div class="small muted" style="padding:8px">Пока один разговор.</div>';
+  return `<div class="ai-chats">${state.chats.map((c, i) => `<button class="ai-chatrow ${c.current ? 'on' : ''}" data-chat="${c.chat}">
+    <b>Чат ${n - i}${c.current ? ' · текущий' : ''}</b><span>${esc(c.title)}</span>
+    <small>${c.at ? new Date(c.at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}${c.questions ? ` · вопросов: ${c.questions}` : ''}</small></button>`).join('')}</div>`;
+}
+
 function renderPanel() {
   const panel = $('#ai-panel');
   if (!panel) return;
   const greeting = !state.messages.some((m) => m.text !== DIVIDER) ? bubble({ role: 'assistant', text: `Привет${session.user ? ', ' + session.user.name.split(' ')[0] : ''}! Я Lala AI. Подберу свободное жильё на ваши даты, проверю объявление, подскажу правила и статус брони. А если даты, которые вы смотрели, займут или освободят — напишу сам.` }) : '';
   panel.innerHTML = `
     <div class="ai-head"><span class="ai-logo">${SPARK}</span><div><b>Lala AI</b><div class="small">${'ИИ-помощник по аренде'}</div></div>
-      ${session.user ? '<button class="ai-new" id="ai-new" title="Начать с чистого листа — прошлые сообщения сохранятся">✎ Новый чат</button>' : ''}
+      ${session.user ? `<button class="ai-new" id="ai-list" title="Все разговоры" aria-label="Все разговоры">☰<span> Чаты</span></button><button class="ai-new" id="ai-new" title="Начать с чистого листа — прошлые сообщения сохранятся" aria-label="Новый чат">✎<span> Новый</span></button><button class="ai-new ai-gear" id="ai-gear" title="Настройки помощника" aria-label="Настройки помощника">⚙</button>` : ''}
       <button class="ai-x" id="ai-close" aria-label="Закрыть">×</button></div>
-    <div class="ai-body" id="ai-body">${state.hasOlder ? '<button class="ai-older" id="ai-older">↑ Показать прошлые разговоры</button>' : ''}${state.history ? '<button class="ai-older" id="ai-hide">Скрыть прошлые разговоры</button>' : ''}${greeting}${state.messages.map(bubble).join('')}${state.busy ? '<div class="ai-msg assistant typing"><span></span><span></span><span></span></div>' : ''}</div>
+    <div class="ai-body" id="ai-body">${state.view === 'settings' ? settingsView() : state.view === 'list' ? chatList() : `${!state.current ? '<div class="ai-past">Прошлый разговор — только просмотр. <button class="linkbtn" id="ai-back">Вернуться к текущему</button></div>' : ''}${state.current ? greeting : ''}${state.messages.map(bubble).join('')}`}${state.busy ? '<div class="ai-msg assistant typing"><span></span><span></span><span></span></div>' : ''}</div>
     ${session.user ? `<div class="ai-chips">${chips().map((c) => `<button class="ai-chip" data-q="${esc(c)}">${esc(c)}</button>`).join('')}</div>
-    <form class="ai-form" id="ai-form"><input id="ai-input" maxlength="600" placeholder="Спросите что угодно про аренду…" autocomplete="off"><button class="btn" ${state.busy ? 'disabled' : ''}>➤</button></form>`
-    : '<div class="ai-login">Войдите, чтобы я мог следить за вашими бронями и датами.<br><a class="btn wide" href="#/login" style="margin-top:8px">Войти</a></div>'}`;
+    <form class="ai-form" id="ai-form">${cooling() ? `<input id="ai-input" disabled placeholder="⏳ Можно снова через ${mmss(state.cooldownUntil - Date.now())}"><button class="btn" disabled>⏳</button>` : `<input id="ai-input" maxlength="600" placeholder="Спросите что угодно про аренду…" autocomplete="off"><button class="btn" ${state.busy ? 'disabled' : ''}>➤</button>`}</form>`
+    : '<div class="ai-login"><p>Войдите, чтобы я мог следить за вашими бронями и датами.</p><button class="btn wide" id="ai-login">Войти</button></div>'}`;
   const body = $('#ai-body');
   body.scrollTop = body.scrollHeight;
   $('#ai-close').onclick = () => toggle(false);
-  if (!session.user) return;
+  if (!session.user) {
+    // Окно помощника закрывает экран на телефоне — сначала закрываем его, потом открываем вход.
+    $('#ai-login').onclick = () => { toggle(false); location.hash = `#/login?next=${encodeURIComponent(location.hash || '#/')}`; };
+    return;
+  }
   $('#ai-new').onclick = async () => {
-    try { const data = await api.post('/api/assistant/new'); Object.assign(state, { messages: data.messages, hasOlder: data.has_older, history: false }); } catch { /* оставим как есть */ }
+    try { const data = await api.post('/api/assistant/new'); Object.assign(state, { messages: data.messages, chat: null, current: true, view: 'chat' }); } catch { /* оставим как есть */ }
     renderPanel();
   };
-  const older = $('#ai-older');
-  if (older) older.onclick = async () => { state.history = true; await load(); renderPanel(); $('#ai-body').scrollTop = 0; };
-  const hide = $('#ai-hide');
-  if (hide) hide.onclick = async () => { state.history = false; await load(); renderPanel(); };
+  $('#ai-list').onclick = async () => {
+    if (state.view === 'list') { state.view = 'chat'; renderPanel(); return; }
+    try { state.chats = (await api.get('/api/assistant/chats')).items; } catch { state.chats = []; }
+    state.view = 'list'; renderPanel();
+  };
+  panel.querySelectorAll('[data-chat]').forEach((b) => { b.onclick = async () => {
+    const c = state.chats.find((x) => String(x.chat) === b.dataset.chat);
+    state.chat = c && c.current ? null : Number(b.dataset.chat); state.view = 'chat'; await load(); renderPanel();
+  }; });
+  $('#ai-gear').onclick = () => { state.view = state.view === 'settings' ? 'chat' : 'settings'; renderPanel(); };
+  const tr = $('#ai-train');
+  if (tr) tr.onchange = async () => {
+    try { const r = await api.post('/api/assistant/settings', { training: tr.checked }); state.training = r.training; } catch (err) { tr.checked = state.training; }
+  };
+  const sb = $('#ai-set-back');
+  if (sb) sb.onclick = () => { state.view = 'chat'; renderPanel(); };
+  const back = $('#ai-back');
+  if (back) back.onclick = async () => { state.chat = null; await load(); renderPanel(); };
   panel.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => send(b.dataset.q); });
   $('#ai-form').onsubmit = (e) => { e.preventDefault(); send($('#ai-input').value); };
   if (state.open && window.matchMedia('(min-width: 721px)').matches) $('#ai-input').focus();
@@ -84,8 +136,8 @@ function renderFab() {
 
 async function load() {
   if (!session.user) { state.messages = []; state.unread = 0; return; }
-  const data = await api.get(`/api/assistant${state.history ? '?history=true' : ''}`);
-  Object.assign(state, { messages: data.messages, unread: data.unread, mode: data.mode, hasOlder: data.has_older, isHost: data.is_host });
+  const data = await api.get(`/api/assistant${state.chat !== null ? `?chat=${state.chat}` : ''}`);
+  Object.assign(state, { messages: data.messages, unread: data.unread, mode: data.mode, current: data.current, isHost: data.is_host, training: data.training !== false });
 }
 
 async function toggle(open) {
@@ -101,14 +153,19 @@ async function toggle(open) {
 
 async function send(text) {
   text = (text || '').trim();
-  if (!text || state.busy) return;
+  if (!text || state.busy || cooling()) return;
+  if (!state.current || state.view !== 'chat') { state.chat = null; state.view = 'chat'; try { await load(); } catch { /* */ } }
   state.messages.push({ role: 'user', text });
   state.busy = true;
   renderPanel();
   try {
     const data = await api.post('/api/assistant/messages', { text, listing_id: listingId() });
-    Object.assign(state, { messages: data.messages, mode: data.mode, unread: 0, hasOlder: data.has_older, history: false });
+    Object.assign(state, { messages: data.messages, mode: data.mode, unread: 0, chat: null, current: true, view: 'chat' });
   } catch (err) {
+    if (err.status === 429 && err.data && err.data.retry_after) {
+      state.messages.pop();  // вопрос не ушёл — вернём его в поле ввода после паузы
+      startCooldown(err.data.retry_after);
+    }
     state.messages.push({ role: 'assistant', text: err.message || 'Не получилось ответить. Попробуйте ещё раз.' });
   }
   state.busy = false;

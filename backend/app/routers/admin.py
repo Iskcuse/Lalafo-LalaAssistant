@@ -10,6 +10,7 @@ import logging
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from ..config import settings
@@ -121,12 +122,68 @@ def reset(db: DB):
 def unknown_questions(db: DB):
     """Вопросы, которые Lala AI не понял или понял неуверенно, — материал для дообучения модели.
 
-    Команда размечает их (какое это намерение) и добавляет в backend/app/ml/dataset.py,
-    затем `python -m app.ml.train` переобучает модель. Имена и контакты сюда не попадают — только текст.
+    В пульте команда выбирает, что хотел человек, — модель дообучается сразу (POST /learn).
+    Имена и контакты сюда не попадают — только текст.
     """
-    from ..models import AssistantMessage
-    rows = db.scalars(select(AssistantMessage).where(AssistantMessage.role == "user")
-                      .order_by(AssistantMessage.id.desc()).limit(500))
-    items = [{"text": m.text, "guess": (m.meta or {}).get("guess", ""), "at": m.created_at.isoformat() + "Z"}
-             for m in rows if (m.meta or {}).get("unknown")]
-    return {"items": items[:50]}
+    from ..ml.train import RU
+    from ..models import AiQuestion, LearnedPhrase
+    learned = {p.text.lower() for p in db.scalars(select(LearnedPhrase))}
+    total = db.scalar(select(func.count(AiQuestion.id))) or 0
+    rows = db.scalars(select(AiQuestion).where(AiQuestion.unknown.is_(True)).order_by(AiQuestion.id.desc()).limit(1000))
+    seen, items = set(), []
+    for m in rows:
+        key = m.text.strip().lower()
+        if key not in learned and key not in seen:
+            seen.add(key)
+            items.append({"text": m.text, "guess": m.guess, "at": m.created_at.isoformat() + "Z"})
+    return {"items": items[:50], "intents": RU, "learned": len(learned), "stored": total}
+
+
+class Skip(BaseModel):
+    text: str = Field(min_length=1, max_length=600)
+
+
+@router.post("/skip-question")
+def skip_question(body: Skip, db: DB):
+    """Убрать вопрос из списка без обучения (мусор, личные данные)."""
+    from sqlalchemy import delete
+
+    from ..models import AiQuestion
+    text = body.text.strip()
+    db.execute(delete(AiQuestion).where(func.lower(AiQuestion.text) == text.lower()))
+    db.commit()
+    return {"ok": True}
+
+
+class Learn(BaseModel):
+    text: str = Field(min_length=1, max_length=600)
+    intent: str = Field(min_length=2, max_length=40)
+
+
+@router.post("/learn")
+def learn(body: Learn, db: DB):
+    """Разметить фразу: модель дообучается на ней сразу, без деплоя и без перезапуска."""
+    from ..ml.dataset import INTENTS
+    from ..ml.model import predict
+    from ..models import LearnedPhrase
+    from ..services.assistant import load_learned
+    if body.intent not in INTENTS:
+        raise HTTPException(422, "Нет такой темы")
+    db.add(LearnedPhrase(text=body.text.strip(), intent=body.intent))
+    db.commit()
+    n = load_learned(db)
+    now, conf = predict(body.text)
+    return {"learned": n, "now": now, "confidence": round(conf, 2)}
+
+
+@router.get("/learned")
+def learned_phrases(db: DB):
+    """Размеченные фразы — чтобы перенести их в backend/app/ml/dataset.py и закоммитить."""
+    from ..models import LearnedPhrase
+    rows = list(db.scalars(select(LearnedPhrase).order_by(LearnedPhrase.intent, LearnedPhrase.id)))
+    by: dict[str, list[str]] = {}
+    for p in rows:
+        by.setdefault(p.intent, []).append(p.text)
+    snippet = "# Размечено в пульте — вставить в конец dataset.py\n" + "\n".join(
+        f'INTENTS["{k}"] += {v!r}' for k, v in by.items())
+    return {"items": [{"text": p.text, "intent": p.intent} for p in rows], "dataset_snippet": snippet}

@@ -15,6 +15,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -45,6 +46,8 @@ class User(TimestampMixin, Base):
     # Автоответы бота вне рабочих часов хозяина.
     work_from: Mapped[str] = mapped_column(String(5), default="09:00", nullable=False)
     work_to: Mapped[str] = mapped_column(String(5), default="22:00", nullable=False)
+    # Можно ли использовать вопросы этого человека к Lala AI для обучения (без имени, только текст).
+    ai_training: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
 
 class AuthSession(TimestampMixin, Base):
@@ -395,3 +398,28 @@ class DateWatch(TimestampMixin, Base):
     state: Mapped[str] = mapped_column(String(5), nullable=False)
     active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
+class LearnedPhrase(TimestampMixin, Base):
+    """Фраза, которую команда разметила в пульте: модель дообучается на ней сразу, без деплоя.
+
+    Сброс демо эти фразы не стирает — это знания модели, а не данные посетителей.
+    """
+    __tablename__ = "learned_phrases"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    text: Mapped[str] = mapped_column(String(600), nullable=False)
+    intent: Mapped[str] = mapped_column(String(40), nullable=False)
+
+
+class AiQuestion(TimestampMixin, Base):
+    """Вопрос к Lala AI для обучения: только текст, без пользователя; переживает сброс демо.
+
+    Сохраняется, только если человек не выключил «Помогать обучать Lala AI» в настройках помощника.
+    """
+    __tablename__ = "ai_questions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    text: Mapped[str] = mapped_column(String(600), nullable=False)
+    guess: Mapped[str] = mapped_column(String(60), default="", nullable=False)
+    intent: Mapped[str] = mapped_column(String(40), default="", nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    unknown: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

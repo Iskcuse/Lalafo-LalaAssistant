@@ -1,7 +1,7 @@
 // Пульт демо-стенда (#/admin): состояние, «Освободить даты», «Полный сброс».
 // Код пульта хранится только в памяти вкладки (sessionStorage) и уходит на сервер заголовком.
 import { api } from '../api.js';
-import { $, busy, esc, modal, plural, toast } from '../ui.js';
+import { $, $$, busy, esc, modal, plural, toast } from '../ui.js';
 import { session } from '../session.js';
 
 const KEY = 'lala-admin-code';
@@ -35,15 +35,40 @@ export async function render(main) {
       <button class="btn danger" id="reset">Полный сброс демо</button>
     </div>
     <div class="card stack">
-      <h2 style="margin:0">Lala AI: что не понял</h2>
-      <p class="small" style="margin:0">Вопросы посетителей, которые модель не поняла или поняла неуверенно. Это материал для дообучения: подпишите, что человек хотел, добавьте фразу в <code>backend/app/ml/dataset.py</code> и запустите <code>python -m app.ml.train</code>.</p>
+      <h2 style="margin:0">Обучить Lala AI</h2>
+      <p class="small" style="margin:0">Вопросы посетителей, которые модель не поняла или поняла неуверенно. Выберите, что хотел человек, и нажмите «Научить» — модель дообучится сразу, без деплоя. Личные данные (имена, телефоны) не размечайте.</p>
       <div id="unk" class="small muted">Загрузка…</div>
+      <details><summary class="small">Перенести выученное в код (для коммита)</summary><div id="learned" class="small muted" style="margin-top:8px"></div></details>
     </div>
     <button class="btn ghost small" id="reload" style="justify-self:start">Обновить цифры</button>
   </div>`;
+  loadTraining();
+}
+
+function loadTraining() {
   call('GET', '/api/admin/unknown-questions').then((r) => {
-    $('#unk').innerHTML = r.items.length ? `<table class="lines"><tr><th style="text-align:left">Вопрос</th><th style="text-align:left">Модель подумала</th></tr>${r.items.map((x) => `<tr><td>${esc(x.text)}</td><td>${esc(x.guess)}</td></tr>`).join('')}</table>` : 'Пока всё понятно — непонятых вопросов нет.';
+    const opts = Object.entries(r.intents).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+    $('#unk').innerHTML = (r.learned ? `<p style="margin:0 0 8px">Уже выучено фраз: <b>${r.learned}</b></p>` : '') + (r.items.length
+      ? `<table class="lines train"><tr><th>Вопрос</th><th>Модель подумала</th><th>На самом деле</th><th></th></tr>${r.items.map((x, i) => `<tr><td>${esc(x.text)}</td><td>${esc(x.guess)}</td><td><select data-i="${i}"><option value="">— выберите —</option>${opts}</select></td><td class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn small" data-learn="${i}">Научить</button><button class="btn ghost small" data-skip="${i}" title="Убрать без обучения: мусор или личные данные">✕</button></td></tr>`).join('')}</table>`
+      : 'Пока всё понятно — непонятых вопросов нет.');
+    $$('[data-learn]').forEach((b) => { b.onclick = () => busy(b, async () => {
+      const i = b.dataset.learn; const intent = $(`select[data-i="${i}"]`).value;
+      if (!intent) { toast('Выберите, что хотел человек'); return; }
+      try {
+        const res = await api.raw('POST', '/api/admin/learn', { text: r.items[i].text, intent }, { 'X-Admin-Token': getCode() });
+        toast(`Выучено. Теперь модель понимает это как «${r.intents[res.now] || res.now}» · ${Math.round(res.confidence * 100)}%`);
+        loadTraining();
+      } catch (err) { toast(err.message); }
+    }); });
+    $$('[data-skip]').forEach((b) => { b.onclick = async () => {
+      try { await api.raw('POST', '/api/admin/skip-question', { text: r.items[b.dataset.skip].text }, { 'X-Admin-Token': getCode() }); loadTraining(); } catch (err) { toast(err.message); }
+    }; });
   }).catch(() => { $('#unk').textContent = ''; });
+  call('GET', '/api/admin/learned').then((r) => {
+    $('#learned').innerHTML = r.items.length
+      ? `<p style="margin:0 0 6px">Скопируйте и вставьте в конец <code>backend/app/ml/dataset.py</code>, затем <code>python -m app.ml.train</code> и коммит — так выученное попадёт в модель для всех.</p><textarea readonly rows="6" style="width:100%;font-family:monospace;font-size:12px">${esc(r.dataset_snippet)}</textarea>`
+      : 'Пока ничего не выучено.';
+  }).catch(() => {});
   $('#out').onclick = () => { sessionStorage.removeItem(KEY); render(main); };
   $('#reload').onclick = () => render(main);
   $('#free').onclick = () => busy($('#free'), async () => {

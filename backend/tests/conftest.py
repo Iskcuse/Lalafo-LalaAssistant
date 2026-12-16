@@ -58,6 +58,8 @@ def _app():
 def fresh_db(_app):
     timeutil.set_now_override(None)
     write_limiter.reset()
+    from app.routers.assistant import _ask_limit
+    _ask_limit.reset()  # лимит вопросов Lala AI — на каждый тест заново
     with SessionLocal() as db:
         if db.get_bind().dialect.name == "postgresql":
             names = ", ".join(t.name for t in Base.metadata.sorted_tables)

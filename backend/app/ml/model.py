@@ -71,11 +71,31 @@ def predict_with(model: dict, text: str) -> tuple[str, float, list[tuple[str, fl
     return ranked[0][0], ranked[0][1], ranked[:3]
 
 
+_live: dict | None = None  # модель, дообученная на фразах из пульта (поверх файла)
+
+
 @lru_cache(maxsize=1)
-def load() -> dict | None:
+def _from_file() -> dict | None:
     if not MODEL_PATH.exists():
         return None
     return json.loads(MODEL_PATH.read_text(encoding="utf-8"))
+
+
+def load() -> dict | None:
+    return _live or _from_file()
+
+
+def retrain(extra: list[tuple[str, str]]) -> dict:
+    """Дообучение на лету: базовые фразы из dataset.py + размеченные в пульте. Меньше секунды."""
+    global _live
+    from .dataset import INTENTS
+    samples = [(p, label) for label, phrases in INTENTS.items() for p in phrases]
+    samples += [(t, label) for t, label in extra if label in INTENTS]
+    model = train(samples)
+    model["meta"] = dict((_from_file() or {}).get("meta", {}), phrases=len(samples), learned=len(extra))
+    _live = model if extra else None
+    known_words.cache_clear()
+    return model
 
 
 # Служебные слова не говорят о смысле: «я хочу …», «где моя …», «ты …».
