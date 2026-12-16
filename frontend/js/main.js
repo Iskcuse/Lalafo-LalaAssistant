@@ -122,7 +122,8 @@ export function renderNav() {
     list.hidden = !list.hidden;
     if (list.hidden) return;
     const data = await api.get('/api/notifications');
-    list.innerHTML = data.items.length ? data.items.map((n) => `<a href="${esc(n.link || '#/')}"${n.read ? '' : ' style="font-weight:600"'}>${esc(n.text)}</a>`).join('') : '<div class="small muted" style="padding:10px">Уведомлений пока нет</div>';
+    list.innerHTML = '<div class="notif-head">Уведомления</div>' + (data.items.length ? data.items.map((n) => `<a class="notif${n.read ? '' : ' unread'}" href="${esc(n.link || '#/')}">
+      <span class="notif-ic">${NOTIF_IC[n.kind] || '🔔'}</span><span class="notif-txt">${esc(n.text)}<small>${n.created_at ? ago(n.created_at) : ''}</small></span></a>`).join('') : '<div class="small muted" style="padding:10px">Уведомлений пока нет</div>');
     await api.post('/api/notifications/read');
     session.unread = 0;
     session.chatUnread = 0;
@@ -177,6 +178,16 @@ document.addEventListener('click', (e) => {
   if (a && !a.onclick) { e.preventDefault(); demoNotice(); }
 });
 
+// Значки уведомлений: по ним сразу видно, о чём сообщение, и строки не сливаются.
+const NOTIF_IC = { new_request: '📩', confirmed: '✅', rejected: '❌', expired: '⌛', cancelled: '🚫', payment: '💳', paid: '💰',
+  message: '💬', call_host: '🙋', review: '⭐', modification: '🔁', dispute: '⚠️', completed: '🏁', reminder: '⏰', payout: '💸', new_booking: '📅', no_show: '🚪' };
+const ago = (iso) => {
+  const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (m < 1) return 'только что';
+  if (m < 60) return `${m} мин назад`;
+  if (m < 1440) return `${Math.round(m / 60)} ч назад`;
+  return new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+};
 window.addEventListener('hashchange', () => { document.getElementById('modal-root').innerHTML = ''; route(); });
 // Открыли чат — через полсекунды обновим цифру у «Чатов» (сервер уже отметил сообщения прочитанными).
 window.addEventListener('hashchange', () => { if (/^#\/chat\/\d+/.test(location.hash)) setTimeout(poll, 600); });

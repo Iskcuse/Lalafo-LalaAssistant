@@ -97,6 +97,8 @@ function renderPanel() {
   const body = $('#ai-body');
   body.scrollTop = body.scrollHeight;
   $('#ai-close').onclick = () => toggle(false);
+  // Нажали ссылку в ответе или событии («Открыть бронь», «открыть →») — закрываем окно, чтобы страница была видна.
+  body.onclick = (e) => { if (e.target.closest('a[href^="#/"]')) toggle(false); };
   if (!session.user) {
     // Окно помощника закрывает экран на телефоне — сначала закрываем его, потом открываем вход.
     $('#ai-login').onclick = () => { toggle(false); location.hash = `#/login?next=${encodeURIComponent(location.hash || '#/')}`; };

@@ -557,3 +557,20 @@ main > h1:first-child { margin-top: 10px; }
 .post-page { max-width: 760px; }
 .post-steps { display: grid; gap: 10px; padding-left: 20px; margin: 16px 0; }
 .post-steps li { padding-left: 4px; }
+/* Оплата в правой колонке брони: под суммой «Осталось» */
+.book-panel .pay-card { margin-top: 12px; }
+.book-panel .pay-card .row { flex-wrap: wrap; }
+.book-panel .pay-card .row .btn:not(.fail) { flex: 1 1 100%; }
+.book-panel:has(.pay-card) { position: static; }
+/* Уведомления: значок, текст, время, разделители — строки не сливаются */
+#notif-list { width: 340px; max-height: 70vh; overflow: auto; padding: 0; }
+.notif-head { padding: 12px 14px 8px; font-weight: 700; border-bottom: 1px solid var(--line); }
+.menu-list a.notif { display: flex; gap: 10px; align-items: flex-start; padding: 11px 14px; border-radius: 0; border-bottom: 1px solid var(--line); line-height: 1.35; font-size: 14px; }
+.menu-list a.notif:last-child { border-bottom: 0; }
+.menu-list a.notif.unread { background: #f1faf5; }
+.menu-list a.notif.unread .notif-txt { font-weight: 600; }
+.notif-ic { flex: 0 0 22px; font-size: 16px; line-height: 1.3; }
+.notif-txt small { display: block; margin-top: 3px; font-weight: 400; color: var(--muted); font-size: 12px; }
+@media (max-width: 600px) { #notif-list { width: min(340px, calc(100vw - 24px)); } }
+.legend.host i.today { background: #fff; box-shadow: inset 0 3px 0 var(--green); }
+.legend.host i.part { background: linear-gradient(180deg, #fff 50%, #2f9e6b 50%); }

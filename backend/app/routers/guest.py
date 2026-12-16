@@ -274,7 +274,8 @@ def notifications(user: CurrentUser, db: DB):
     chat_unread = db.scalar(select(func.count(Notification.id)).where(
         Notification.user_id == user.id, Notification.is_read.is_(False), Notification.link.like("#/chat/%"))) or 0
     return {"unread": unread, "chat_unread": chat_unread, "last_id": items[0].id if items else 0,
-            "items": [{"id": n.id, "kind": n.kind, "text": n.text, "link": n.link, "read": n.is_read}
+            "items": [{"id": n.id, "kind": n.kind, "text": n.text, "link": n.link, "read": n.is_read,
+                       "created_at": n.created_at.isoformat() + "Z"}
                       for n in items]}
 
 

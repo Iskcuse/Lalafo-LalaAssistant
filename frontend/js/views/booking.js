@@ -6,6 +6,8 @@ import { calendarHtml } from './listing.js';
 
 const METHOD_HELP = { qr: 'Сканируйте QR в приложении банка', mbank: 'Подтвердите платёж в MBANK', odengi: 'Подтвердите платёж в О!Деньги', visa: 'Введите данные карты на странице банка' };
 
+let shownPay = '';
+
 export async function render(main, id) {
   if (!session.require()) return;
   const b = await api.get(`/api/bookings/${id}`);
@@ -67,7 +69,6 @@ export async function render(main, id) {
           <button class="btn ghost" id="print">Сохранить подтверждение</button></div>` : ''}
         ${ok && b.checkin_instructions ? `<div class="card"><h3>Как заселиться</h3><p style="margin:0">${esc(b.checkin_instructions)}</p></div>` : ''}
         ${showCal ? '<div class="card"><h3>Ваши даты в календаре</h3><div id="mycal" class="small muted">Загружаем…</div></div>' : ''}
-        <div id="pay"></div>
         <div id="mods"></div>
         <div id="review"></div>
         <div class="row">
@@ -82,7 +83,8 @@ export async function render(main, id) {
         ${b.deposit ? `<tr class="dep"><td>Возвратный залог</td><td>${money(b.deposit)}</td></tr>` : ''}
         <tr><td>Оплачено</td><td>${money(b.payment_summary.paid)}</td></tr>
         ${['CANCELLED', 'REJECTED', 'EXPIRED', 'NO_SHOW'].includes(b.status) ? (back ? `<tr><td>Возвращено</td><td>${money(back)}</td></tr>` : '') : `<tr><td><b>Осталось</b></td><td><b>${money(b.payment_summary.remaining)}</b></td></tr>`}</table>
-        <p class="small muted">Цена зафиксирована при бронировании и не изменится, даже если хозяин поменяет цены.</p></aside>
+        <p class="small muted">Цена зафиксирована при бронировании и не изменится, даже если хозяин поменяет цены.</p>
+        <div id="pay"></div></aside>
     </div>`;
 
   if (showCal) {
@@ -108,10 +110,17 @@ export async function render(main, id) {
 
   // Оплата: запросы хозяина приходят и сюда, и в чат
   if (requested.length) {
-    $('#pay').innerHTML = requested.map((p) => `<div class="pay-card"><div class="row between"><b>Запрос на оплату: ${p.kind === 'deposit' ? 'залог' : 'аренда'}</b><span class="tag">симуляция</span></div>
+    $('#pay').innerHTML = requested.map((p) => `<div class="pay-card"><div class="row between"><b>К оплате: ${p.kind === 'deposit' ? 'залог' : 'аренда'}</b><span class="tag">симуляция</span></div>
       <dl class="kv small" style="margin:8px 0"><dt>Получатель</dt><dd>${esc(b.owner.name)}</dd><dt>Бронь</dt><dd>${esc(b.code)}</dd><dt>Сумма</dt><dd><b>${money(p.amount)}</b></dd><dt>Способ</dt><dd>${esc(p.method_label)}</dd></dl>
       <div class="small muted">${esc(METHOD_HELP[p.method] || '')}. В прототипе банк не подключён: выберите результат.</div>
       <div class="row" style="margin-top:8px"><button class="btn" data-pay="${p.id}" data-ok="1">Оплатить ${money(p.amount)}</button><button class="btn fail small" data-pay="${p.id}" data-ok="0" title="Симуляция: банк отклонил платёж">Произошла ошибка</button></div></div>`).join('');
+    // Пришли по ссылке «Открыть бронь» из запроса на оплату — сразу показываем кнопку «Оплатить» (один раз).
+    const key = `${id}:${requested.map((p) => p.id).join(',')}`;
+    if (shownPay !== key) {
+      shownPay = key;
+      const card = $('#pay .pay-card');
+      setTimeout(() => { card.scrollIntoView({ behavior: 'smooth', block: 'center' }); card.classList.add('flash-tile'); }, 150);
+    }
     $$('[data-pay]').forEach((btn) => { btn.onclick = () => busy(btn, async () => {
       try {
         const res = await api.post(`/api/payments/${btn.dataset.pay}/pay`, { success: btn.dataset.ok === '1' });

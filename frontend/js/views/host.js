@@ -213,7 +213,7 @@ export async function renderCalendar(main) {
     <div id="outcome"></div>
     ${view === 'day' ? '<div id="dayview"></div>' : `<div class="mcal-wrap"><table class="mcal"><thead><tr><th class="pname">Объект</th>${dates.map((d) => { const wd = (toDate(d).getDay() + 6) % 7; return `<th class="${wd >= 5 ? 'we' : ''}">${WD[wd]}<br>${toDate(d).getDate()}</th>`; }).join('')}</tr></thead>
     <tbody>${cal.rows.map((r) => `<tr><td class="pname"><b>${esc(r.property.name)}</b><div class="small muted">${esc(r.property.district)}</div></td>${r.days.map((d) => cellHtml(r.property, d, cal.today)).join('')}</tr>`).join('')}</tbody></table></div>`}
-    <div class="legend host"><span><i></i>свободно (цена)</span><span><i class="booked"></i>подтверждённая бронь</span><span><i class="pending"></i>заявка ждёт ответа</span><span><i class="cleaning"></i>уборка</span><span><i class="blocked"></i>закрыто вами</span></div>`;
+    <div class="legend host"><span><i class="today"></i>сегодня</span><span><i></i>свободно (цена)</span><span><i class="part"></i>занято на часть дня</span><span><i class="booked"></i>подтверждённая бронь</span><span><i class="pending"></i>заявка ждёт ответа</span><span><i class="cleaning"></i>уборка</span><span><i class="blocked"></i>закрыто вами</span></div>`;
   $('#prev').onclick = () => go(addDays(start, -days));
   $('#next').onclick = () => go(addDays(start, days));
   $('#today').onclick = () => go(addDays(todayIso, -((toDate(todayIso).getDay() + 6) % 7)));
@@ -313,8 +313,8 @@ export async function renderBooking(main, id) {
   const act = (name, label, cls = 'ghost') => `<button class="btn ${cls}" data-act="${name}">${label}</button>`;
   const extra = {
     PENDING: ['<button class="btn ghost" id="alt">Предложить другое</button>'],
-    CONFIRMED: ['<button class="btn ghost" id="payreq">Запросить оплату</button>', '<button class="btn ghost" id="cash">Отметить оплату</button>', act('send_instructions', 'Отправить инструкцию')],
-    CHECKED_IN: ['<button class="btn ghost" id="payreq">Запросить оплату</button>', '<button class="btn ghost" id="cash">Отметить оплату</button>'],
+    CONFIRMED: [`<button class="btn${b.payment_status === 'PAID' ? ' ghost' : ''}" id="payreq">Запросить оплату</button>`, '<button class="btn ghost" id="cash">Отметить оплату</button>', act('send_instructions', 'Отправить инструкцию')],
+    CHECKED_IN: [`<button class="btn${b.payment_status === 'PAID' ? ' ghost' : ''}" id="payreq">Запросить оплату</button>`, '<button class="btn ghost" id="cash">Отметить оплату</button>'],
     COMPLETED: [b.cleaned ? '' : act('ready', 'Объект готов к заезду', ''), b.deposit_status === 'HELD' && !b.dispute ? '<button class="btn ghost" id="depret">Вернуть залог</button>' : ''],
   }[b.status] || [];
   const actions = [...bookingActions(b).map(([k, l, c]) => act(k, l, c)), ...extra];
@@ -358,9 +358,9 @@ export async function renderBooking(main, id) {
   $$('[data-mod]').forEach((btn) => { btn.onclick = () => busy(btn, async () => { try { await api.post(`/api/modifications/${btn.dataset.mod}/answer`, { accept: btn.dataset.a === '1' }); reload(); } catch (err) { toast(err.message); } }); });
   $('#savenote').onclick = () => busy($('#savenote'), async () => { await api.post(`/api/host/bookings/${id}/note`, { text: $('#note').value }); toast('Заметка сохранена'); });
   const payreq = $('#payreq');
-  if (payreq) payreq.onclick = () => modal(`<h2>Запрос на оплату</h2><p>Гость увидит запрос в чате и в брони: аренда ${money(ps.remaining)}${b.deposit && b.deposit_status === 'DUE' ? ` и отдельно залог ${money(b.deposit)}` : ''}.</p>
+  if (payreq) payreq.onclick = () => modal(`<h2>Запрос на оплату</h2><p>Гость увидит запрос в чате и в брони: аренда ${money(ps.remaining)}. Деньги подержит lalafo и переведёт вам через 24 часа после заезда.</p>
     <div class="row"><label class="check"><input type="radio" name="m" value="qr" checked>QR-код</label><label class="check"><input type="radio" name="m" value="mbank">MBANK</label><label class="check"><input type="radio" name="m" value="odengi">О!Деньги</label><label class="check"><input type="radio" name="m" value="visa">Карта VISA</label></div>
-    ${b.deposit && b.deposit_status === 'DUE' ? '<label class="check" style="margin-top:8px"><input type="checkbox" id="dep" checked>Запросить залог</label>' : ''}
+    ${b.deposit && b.deposit_status === 'DUE' ? `<label class="check" style="margin-top:8px"><input type="checkbox" id="dep">Запросить залог ${money(b.deposit)} сейчас</label><p class="small muted" style="margin:4px 0 0">Обычно залог берут при заселении: отметьте «Отметить оплату → Залог получен», а после выезда — «Вернуть залог».</p>` : ''}
     <p class="small muted">Симуляция: деньги не списываются, банк не подключён.</p><div class="row"><button class="btn" id="send">Отправить запрос</button><button class="btn ghost" data-close>Отмена</button></div>`,
   { onOpen: (sh, close) => { $('#send', sh).onclick = () => busy($('#send', sh), async () => { try { await api.post(`/api/host/bookings/${id}/payment-request`, { method: $('input[name=m]:checked', sh).value, include_deposit: !!($('#dep', sh) || {}).checked }); close(); toast('Запрос отправлен гостю'); reload(); } catch (err) { toast(err.message); } }); } });
   const cash = $('#cash');
