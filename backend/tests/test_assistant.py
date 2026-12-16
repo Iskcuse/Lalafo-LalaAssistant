@@ -177,3 +177,40 @@ def test_smart_answers_for_common_questions(guest):
     for q, part in cases.items():
         assert part in _ask(guest, q), q
     assert _ask(guest, "ВЫ ЧТО ТАМ СПИТЕ, ГДЕ МОЯ БРОНЬ").split(" ")[0] in ("Понимаю,", "Извините,", "Вижу,")
+
+
+def test_new_chat_keeps_history(guest):
+    _ask(guest, "привет")
+    r = guest.post("/api/assistant/new").json()
+    assert r["messages"] == [] and r["has_older"]
+    _ask(guest, "что ты умеешь")
+    cur = guest.get("/api/assistant").json()
+    assert all(m["text"] != "привет" for m in cur["messages"])
+    full = guest.get("/api/assistant?history=true").json()
+    assert any(m["text"] == "привет" for m in full["messages"])
+
+
+def test_host_summary_lists_requests(guest, host, today):
+    from conftest import D, booking_body
+    guest.post("/api/listings/1/bookings", booking_body(today + D(13)))
+    r = host.post("/api/assistant/messages", {"text": "что у меня сегодня?"}).json()["reply"]["text"]
+    assert "Ждут вашего ответа" in r and "#/host/bookings/" in r
+
+
+def test_unknown_words_not_guessed_and_logged_for_training(guest, _app):
+    for q in ("Я хочу кушать", "Окошко картошка", "Ты смотрел Спанч Боба"):
+        assert "Не понял" in _ask(guest, q), q
+    assert "1 сом" in _ask(guest, "Найти квартиру за 1 сом")
+    assert "дешевле" in _ask(guest, "Че так дорого")
+    both = _ask(guest, "Как я могу связаться с хозяином? Как происходит оплата?")
+    assert "Позвать хозяина" in both and "Деньги держит lalafo" in both
+    from dataclasses import replace
+
+    from app import config
+    from app.routers import admin
+    admin.settings = replace(config.settings, admin_token="t")
+    try:
+        items = guest.get("/api/admin/unknown-questions", headers={"X-Admin-Token": "t"}).json()["items"]
+    finally:
+        admin.settings = config.settings
+    assert any(x["text"] == "Я хочу кушать" for x in items)

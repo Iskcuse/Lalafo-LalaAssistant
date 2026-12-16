@@ -26,7 +26,7 @@ def create(db: Session, booking: Booking, guest: User, rating: int, text: str) -
             db.add(review)
             db.flush()
             notify(db, booking.property.owner_id, "review", f"Новый отзыв о «{booking.property.name}»: {rating}★",
-                   "#/host/properties")
+                   "#/host/reviews")
     except IntegrityError as e:
         raise BookingError(409, "Отзыв об этом проживании уже есть") from e
     return review

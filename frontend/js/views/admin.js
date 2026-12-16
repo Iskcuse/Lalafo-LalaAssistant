@@ -34,8 +34,16 @@ export async function render(main) {
       <p class="small" style="margin:0">Стирает всё: посетителей, их брони, чаты. Демо создаётся заново с датами от сегодняшнего дня. Все, кто сейчас в демо, выйдут из аккаунтов. Делайте за 5–10 минут до выступления.</p>
       <button class="btn danger" id="reset">Полный сброс демо</button>
     </div>
+    <div class="card stack">
+      <h2 style="margin:0">Lala AI: что не понял</h2>
+      <p class="small" style="margin:0">Вопросы посетителей, которые модель не поняла или поняла неуверенно. Это материал для дообучения: подпишите, что человек хотел, добавьте фразу в <code>backend/app/ml/dataset.py</code> и запустите <code>python -m app.ml.train</code>.</p>
+      <div id="unk" class="small muted">Загрузка…</div>
+    </div>
     <button class="btn ghost small" id="reload" style="justify-self:start">Обновить цифры</button>
   </div>`;
+  call('GET', '/api/admin/unknown-questions').then((r) => {
+    $('#unk').innerHTML = r.items.length ? `<table class="lines"><tr><th style="text-align:left">Вопрос</th><th style="text-align:left">Модель подумала</th></tr>${r.items.map((x) => `<tr><td>${esc(x.text)}</td><td>${esc(x.guess)}</td></tr>`).join('')}</table>` : 'Пока всё понятно — непонятых вопросов нет.';
+  }).catch(() => { $('#unk').textContent = ''; });
   $('#out').onclick = () => { sessionStorage.removeItem(KEY); render(main); };
   $('#reload').onclick = () => render(main);
   $('#free').onclick = () => busy($('#free'), async () => {

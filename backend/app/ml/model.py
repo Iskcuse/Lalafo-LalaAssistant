@@ -78,11 +78,63 @@ def load() -> dict | None:
     return json.loads(MODEL_PATH.read_text(encoding="utf-8"))
 
 
+# Служебные слова не говорят о смысле: «я хочу …», «где моя …», «ты …».
+STOP = set("""я ты вы мы он она мне меня мой моя мое мои твой ваш у в во на с со к ко по за из от до о об и а но или
+не нет да ну же ли бы то это этот эта как где что кто когда куда зачем почему какой какая какие ок окей
+хочу хотел хотела надо нужно можно можешь сможешь пожалуйста плиз че чё так тут там вот еще ещё уже очень""".split())
+
+
+@lru_cache(maxsize=1)
+def known_words() -> frozenset[str]:
+    model = load() or {"classes": {}}
+    out = set()
+    for c in model["classes"].values():
+        out.update(f[2:] for f in c["logp"] if f.startswith(("w:", "s:")))
+    return frozenset(out)
+
+
+def _near(word: str, vocab: frozenset[str]) -> bool:
+    """Слово знакомо, если оно есть в обучении, совпадает основой или отличается одной опечаткой."""
+    if word in vocab or word[:5] in vocab or word.isdigit() or len(word) <= 2:
+        return True
+    if len(word) < 4:
+        return False
+    return any(abs(len(v) - len(word)) <= 1 and v[:2] == word[:2] and _one_edit(v, word) for v in vocab)
+
+
+def _one_edit(a: str, b: str) -> bool:
+    """Строки отличаются не больше чем одной буквой: замена, пропуск или лишняя."""
+    if a == b:
+        return True
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b, strict=True)) == 1
+    if len(a) > len(b):
+        a, b = b, a
+    i = 0
+    while i < len(a) and a[i] == b[i]:
+        i += 1
+    return a[i:] == b[i + 1:]
+
+
+def unknown_words(text: str) -> list[str]:
+    """Значимые слова, которых модель никогда не видела. Если незнакомо всё — модель не угадывает, а переспрашивает."""
+    vocab = known_words()
+    words = [w for w in normalize(text).split() if w not in STOP and w != "0"]
+    return [w for w in words if not _near(w, vocab)]
+
+
 def predict(text: str) -> tuple[str, float]:
     model = load()
     if model is None:
         return "other", 0.0
     label, conf, _ = predict_with(model, text)
+    words = [w for w in normalize(text).split() if w not in STOP and w != "0"]
+    unknown = unknown_words(text)
+    # Наивный Байес уверенно «угадывает» и на незнакомых словах («я хочу кушать» → позвать хозяина).
+    # Поэтому: если почти все значимые слова незнакомы — честно говорим «не понял».
+    share = len(unknown) / len(words) if words else 0
+    if share > 0.5 or (share == 0.5 and conf < 0.9):
+        return "other", conf
     return (label, conf) if conf >= MIN_CONFIDENCE else ("other", conf)
 
 

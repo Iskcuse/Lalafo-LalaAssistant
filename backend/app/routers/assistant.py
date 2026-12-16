@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import Field
 from sqlalchemy import func, select, update
 
-from ..models import AssistantMessage, DateWatch, Listing
+from ..models import AssistantMessage, DateWatch, Listing, Property
 from ..schemas import Strict
 from ..security import DB, CurrentUser, RateLimiter
 from ..services import assistant as ai
@@ -29,16 +29,33 @@ class Watch(Strict):
     guests: int = Field(1, ge=1, le=30)
 
 
-def _state(db, user) -> dict:
-    msgs = list(db.scalars(select(AssistantMessage).where(AssistantMessage.user_id == user.id)
-                           .order_by(AssistantMessage.id.desc()).limit(40)))[::-1]
+def _state(db, user, history: bool = False) -> dict:
+    """По умолчанию — только текущий разговор (после «Новый чат»); history=1 — и прошлые."""
+    since = 0 if history else ai.last_divider_id(db, user.id)
+    msgs = list(db.scalars(select(AssistantMessage).where(AssistantMessage.user_id == user.id,
+                                                          AssistantMessage.id > since)
+                           .order_by(AssistantMessage.id.desc()).limit(80 if history else 40)))[::-1]
     unread = db.scalar(select(func.count(AssistantMessage.id)).where(AssistantMessage.user_id == user.id,
                                                                      AssistantMessage.is_read.is_(False))) or 0
-    return {"mode": ai.mode(), "unread": unread, "messages": [ai.message_dict(m) for m in msgs]}
+    older = bool(since) and not history
+    is_host = bool(db.scalar(select(Property.id).where(Property.owner_id == user.id).limit(1)))
+    return {"mode": ai.mode(), "unread": unread, "has_older": older, "is_host": is_host,
+            "messages": [ai.message_dict(m) for m in msgs]}
 
 
 @router.get("")
-def feed(user: CurrentUser, db: DB):
+def feed(user: CurrentUser, db: DB, history: bool = False):
+    return _state(db, user, history)
+
+
+@router.post("/new")
+def new_chat(user: CurrentUser, db: DB):
+    """«Новый чат»: начинаем с чистого листа, прошлые сообщения остаются в истории."""
+    last = db.scalar(select(func.max(AssistantMessage.id)).where(AssistantMessage.user_id == user.id))
+    if last and last != ai.last_divider_id(db, user.id):
+        m = ai.add(db, user.id, "event", ai.DIVIDER)
+        m.is_read = True
+        db.commit()
     return _state(db, user)
 
 

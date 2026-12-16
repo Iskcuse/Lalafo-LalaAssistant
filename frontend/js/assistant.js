@@ -5,7 +5,8 @@ import { api } from './api.js';
 import { $, esc } from './ui.js';
 import { session } from './session.js';
 
-const state = { open: false, unread: 0, mode: 'basic', messages: [], busy: false, lastEvent: 0 };
+const state = { open: false, unread: 0, mode: 'basic', messages: [], busy: false, lastEvent: 0, hasOlder: false, history: false, isHost: false };
+const DIVIDER = '— Новый разговор —';
 
 const SPARK = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2l1.9 5.6L19.5 9.5l-5.6 1.9L12 17l-1.9-5.6L4.5 9.5l5.6-1.9L12 2zm7 11l.95 2.55L22.5 16.5l-2.55.95L19 20l-.95-2.55L15.5 16.5l2.55-.95L19 13zM6 15l.7 1.8 1.8.7-1.8.7L6 20l-.7-1.8-1.8-.7 1.8-.7L6 15z"/></svg>';
 
@@ -17,19 +18,25 @@ function listingId() {
 function chips() {
   const lid = listingId();
   if (lid) return ['Свободно на эти выходные?', 'Сколько за 3 ночи с завтра?', 'Какие правила и залог?', 'Сообщи, если освободится'];
-  if (/^#\/host/.test(location.hash)) return ['Что у меня сегодня?', 'Какие заявки ждут ответа?', 'Где мои брони?'];
+  if (/^#\/host/.test(location.hash)) return ['Что у меня сегодня?', 'Какие заявки ждут ответа?', 'Кто заезжает сегодня?'];
+  if (state.isHost) return ['Что у меня сегодня?', 'Найди квартиру в центре на 2 ночи', 'Где моя бронь?', 'Что ты умеешь?'];
   return ['Найди квартиру в центре на 2 ночи', 'Что свободно на Иссык-Куле?', 'Где моя бронь?', 'Что ты умеешь?'];
 }
 
 // Ссылки вида #/l/3 и #/booking/7 в тексте помощника превращаются в кнопки.
 function formatText(text) {
   return esc(text)
+    .replace(/#\/host\/bookings\/(\d+)/g, '<a class="ai-link" href="#/host/bookings/$1">ответить →</a>')
     .replace(/#\/l\/(\d+)/g, '<a class="ai-link" href="#/l/$1">открыть →</a>')
     .replace(/#\/booking\/(\d+)/g, '<a class="ai-link" href="#/booking/$1">бронь →</a>')
     .replace(/\n/g, '<br>');
 }
 
 function bubble(m) {
+  if (m.role === 'event' && m.text === DIVIDER) {
+    const d = new Date(m.created_at);
+    return `<div class="ai-sep"><span>Новый разговор · ${d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}, ${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</span></div>`;
+  }
   const links = m.role === 'event' && m.links && m.links.length
     ? `<div class="ai-links">${m.links.map((l) => `<a class="ai-chip" href="${esc(l.href)}">${esc(l.label)}</a>`).join('')}</div>` : '';
   const label = m.role === 'user' ? '' : `<span class="ai-who">${m.role === 'event' ? '🔔 Lala AI · событие' : 'Lala AI'}</span>`;
@@ -41,11 +48,12 @@ function bubble(m) {
 function renderPanel() {
   const panel = $('#ai-panel');
   if (!panel) return;
-  const greeting = !state.messages.length ? bubble({ role: 'assistant', text: `Привет${session.user ? ', ' + session.user.name.split(' ')[0] : ''}! Я Lala AI. Подберу свободное жильё на ваши даты, проверю объявление, подскажу правила и статус брони. А если даты, которые вы смотрели, займут или освободят — напишу сам.` }) : '';
+  const greeting = !state.messages.some((m) => m.text !== DIVIDER) ? bubble({ role: 'assistant', text: `Привет${session.user ? ', ' + session.user.name.split(' ')[0] : ''}! Я Lala AI. Подберу свободное жильё на ваши даты, проверю объявление, подскажу правила и статус брони. А если даты, которые вы смотрели, займут или освободят — напишу сам.` }) : '';
   panel.innerHTML = `
     <div class="ai-head"><span class="ai-logo">${SPARK}</span><div><b>Lala AI</b><div class="small">${'ИИ-помощник по аренде'}</div></div>
+      ${session.user ? '<button class="ai-new" id="ai-new" title="Начать с чистого листа — прошлые сообщения сохранятся">✎ Новый чат</button>' : ''}
       <button class="ai-x" id="ai-close" aria-label="Закрыть">×</button></div>
-    <div class="ai-body" id="ai-body">${greeting}${state.messages.map(bubble).join('')}${state.busy ? '<div class="ai-msg assistant typing"><span></span><span></span><span></span></div>' : ''}</div>
+    <div class="ai-body" id="ai-body">${state.hasOlder ? '<button class="ai-older" id="ai-older">↑ Показать прошлые разговоры</button>' : ''}${state.history ? '<button class="ai-older" id="ai-hide">Скрыть прошлые разговоры</button>' : ''}${greeting}${state.messages.map(bubble).join('')}${state.busy ? '<div class="ai-msg assistant typing"><span></span><span></span><span></span></div>' : ''}</div>
     ${session.user ? `<div class="ai-chips">${chips().map((c) => `<button class="ai-chip" data-q="${esc(c)}">${esc(c)}</button>`).join('')}</div>
     <form class="ai-form" id="ai-form"><input id="ai-input" maxlength="600" placeholder="Спросите что угодно про аренду…" autocomplete="off"><button class="btn" ${state.busy ? 'disabled' : ''}>➤</button></form>`
     : '<div class="ai-login">Войдите, чтобы я мог следить за вашими бронями и датами.<br><a class="btn wide" href="#/login" style="margin-top:8px">Войти</a></div>'}`;
@@ -53,6 +61,14 @@ function renderPanel() {
   body.scrollTop = body.scrollHeight;
   $('#ai-close').onclick = () => toggle(false);
   if (!session.user) return;
+  $('#ai-new').onclick = async () => {
+    try { const data = await api.post('/api/assistant/new'); Object.assign(state, { messages: data.messages, hasOlder: data.has_older, history: false }); } catch { /* оставим как есть */ }
+    renderPanel();
+  };
+  const older = $('#ai-older');
+  if (older) older.onclick = async () => { state.history = true; await load(); renderPanel(); $('#ai-body').scrollTop = 0; };
+  const hide = $('#ai-hide');
+  if (hide) hide.onclick = async () => { state.history = false; await load(); renderPanel(); };
   panel.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => send(b.dataset.q); });
   $('#ai-form').onsubmit = (e) => { e.preventDefault(); send($('#ai-input').value); };
   if (state.open && window.matchMedia('(min-width: 721px)').matches) $('#ai-input').focus();
@@ -68,8 +84,8 @@ function renderFab() {
 
 async function load() {
   if (!session.user) { state.messages = []; state.unread = 0; return; }
-  const data = await api.get('/api/assistant');
-  Object.assign(state, { messages: data.messages, unread: data.unread, mode: data.mode });
+  const data = await api.get(`/api/assistant${state.history ? '?history=true' : ''}`);
+  Object.assign(state, { messages: data.messages, unread: data.unread, mode: data.mode, hasOlder: data.has_older, isHost: data.is_host });
 }
 
 async function toggle(open) {
@@ -91,7 +107,7 @@ async function send(text) {
   renderPanel();
   try {
     const data = await api.post('/api/assistant/messages', { text, listing_id: listingId() });
-    Object.assign(state, { messages: data.messages, mode: data.mode, unread: 0 });
+    Object.assign(state, { messages: data.messages, mode: data.mode, unread: 0, hasOlder: data.has_older, history: false });
   } catch (err) {
     state.messages.push({ role: 'assistant', text: err.message || 'Не получилось ответить. Попробуйте ещё раз.' });
   }

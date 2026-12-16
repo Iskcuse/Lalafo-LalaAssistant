@@ -26,7 +26,7 @@
 **Берите PyCharm или IntelliJ IDEA, а не CLion.** CLion сделан для C и C++, а у нас Python (FastAPI) и обычный HTML/JS.
 
 - **Backend и Frontend:** PyCharm Professional или IntelliJ IDEA Ultimate с плагином Python. Обе бесплатны по студенческой лицензии JetBrains (jetbrains.com/student, нужна университетская почта или GitHub Student Developer Pack). Если лицензии нет, хватит бесплатного PyCharm.
-- **Дизайнер, питчер, PM:** IDE не нужна. Правьте `docs/` прямо на github.com (иконка карандаша) или в GitHub Desktop.
+- **Дизайнер, питчер, исследователь:** IDE не нужна. Правьте `docs/` прямо на github.com (иконка карандаша) или в GitHub Desktop.
 
 ### Открыть проект в PyCharm / IntelliJ IDEA
 1. **Open** → корневая папка `Lalafo-LalaAssistant` (не `backend`).

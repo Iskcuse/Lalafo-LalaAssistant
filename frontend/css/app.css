@@ -496,3 +496,9 @@ main > h1:first-child { margin-top: 10px; }
 @media (max-width: 900px) { .ts-cat, .ts-city { display: none; } }
 @media (max-width: 760px) { .topsearch { border-width: 1px; } }
 .lc-body .price { margin-top: 0; }
+.ai-new { margin-left: auto; background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.35); color: #fff; border-radius: 999px; padding: 5px 10px; font: 600 12.5px inherit; font-family: inherit; cursor: pointer; white-space: nowrap; }
+.ai-new:hover { background: rgba(255,255,255,.28); }
+.ai-new + .ai-x { margin-left: 4px; }
+.ai-sep { display: flex; align-items: center; gap: 8px; margin: 10px 0; color: var(--muted); font-size: 12px; }
+.ai-sep::before, .ai-sep::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.ai-older { display: block; margin: 0 auto 10px; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font: 600 12.5px inherit; font-family: inherit; color: var(--green-d); cursor: pointer; }

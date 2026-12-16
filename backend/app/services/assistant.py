@@ -51,6 +51,18 @@ def add(db: Session, user_id: int, role: str, text: str, links: list[dict] | Non
     return msg
 
 
+def last_divider_id(db: Session, user_id: int) -> int:
+    """Где пользователь начал «Новый чат». Старые сообщения не удаляются — их можно показать."""
+    ids = db.scalars(select(AssistantMessage.id).where(AssistantMessage.user_id == user_id,
+                                                       AssistantMessage.role == "event",
+                                                       AssistantMessage.text == DIVIDER)
+                     .order_by(AssistantMessage.id.desc()).limit(1))
+    return next(iter(ids), 0)
+
+
+DIVIDER = "— Новый разговор —"
+
+
 def message_dict(m: AssistantMessage) -> dict:
     return {"id": m.id, "role": m.role, "text": m.text, "links": m.links or [], "meta": m.meta,
             "created_at": m.created_at.isoformat() + "Z", "is_read": m.is_read}
@@ -219,7 +231,7 @@ def tool_host_summary(db: Session, user: User, now: datetime, args: dict) -> dic
     today = local_today(now)
     return {
         "properties": [p.name for p in props],
-        "pending_requests": [{"booking_id": b.id, "name": b.property.name, "when": when(b)}
+        "pending_requests": [{"booking_id": b.id, "name": b.property.name, "guest": b.guest_name, "when": when(b)}
                              for b in bks if b.status == "PENDING"],
         "checkins_today": [{"booking_id": b.id, "name": b.property.name, "guest": b.guest_name, "when": when(b)}
                            for b in bks if to_local(b.start_at).date() == today],
@@ -371,10 +383,24 @@ TIPS = {
     "call_host": "Гость ждёт живого ответа в чате.",
 }
 LOST = {"rejected", "expired", "cancelled"}
+# Те же события глазами хозяина: что сделать дальше.
+TIPS_HOST = {
+    "payment": "Деньги у lalafo (безопасная сделка) и придут вам через 24 часа после заезда гостя — или раньше, "
+               "если гость подтвердит, что всё в порядке.",
+    "payout": "Сделка завершена.",
+    "review": "Ответьте на отзыв — будущие гости читают ответы хозяина.",
+    "cancelled": "Даты снова свободны в календаре.",
+    "modification": "Ответьте на предложение в брони — даты держатся, пока вы не решите.",
+}
 
 
 def on_notify(db: Session, user_id: int, kind: str, text: str, link: str) -> None:
     """Важные уведомления помощник пересказывает в своей ленте и подсказывает, что делать дальше."""
+    host_side = (link or "").startswith("#/host")
+    if host_side and kind in TIPS_HOST:
+        links = [{"label": "Открыть", "href": link}] if link else []
+        add(db, user_id, "event", text.rstrip(".") + ". " + TIPS_HOST[kind], links)
+        return
     if kind not in TIPS and kind not in LOST:
         return
     links = [{"label": "Открыть бронь" if "booking" in (link or "") else "Открыть", "href": link}] if link else []
@@ -430,7 +456,8 @@ def _schema(params: dict) -> dict:
 def _llm_answer(db: Session, user: User, text: str, listing: Listing | None, now: datetime) -> str:
     import httpx
 
-    history = list(db.scalars(select(AssistantMessage).where(AssistantMessage.user_id == user.id)
+    history = list(db.scalars(select(AssistantMessage).where(AssistantMessage.user_id == user.id,
+                                                             AssistantMessage.id > last_divider_id(db, user.id))
                               .order_by(AssistantMessage.id.desc()).limit(HISTORY)))[::-1]
     turns: list[dict] = []
     for m in history:
@@ -516,7 +543,8 @@ _SECRET = re.compile(r"(api|апи|ключ|key|токен|token|пароль|pa
 _MATH = re.compile(r"(синус|косинус|тангенс|логарифм|уравнен|интеграл|производн|корень из|\d+\s*[-+*/×^]\s*\d+|"
                    r"сколько будет)", re.I)
 _BUDGET = re.compile(r"(?:до|за|по цене|цене|около|не дороже|максимум|бюджет|в пределах)\s*(\d[\d\s]{2,6})|"
-                     r"(\d[\d\s]{2,6})\s*(?:сом|с\b|kgs)", re.I)
+                     r"(\d[\d\s]{0,6})\s*(?:сом|с\b|kgs)", re.I)
+_EXPENSIVE = re.compile(r"дорог|дешевле|подешевле|бюджетн|недорог", re.I)
 _URGENT = re.compile(r"срочно|сейчас|сегодня|прямо щас|щас|на ночь сегодня|горит", re.I)
 
 
@@ -566,7 +594,8 @@ def _help_text(db: Session, user: User, listing: Listing | None) -> str:
     return ("Вот что я умею:\n• найти свободное — «квартира в центре с 20 по 22, до 3000»\n"
             "• показать ваши брони и что с ними — «где моя бронь?»\n"
             "• объяснить оплату, залог и отмену\n"
-            "• следить за датами и написать, если освободятся или их займут")
+            "• следить за датами и написать, если освободятся или их займут\n"
+            "Хозяевам: сводка «что у меня сегодня?» — заявки, заезды, брони без итога — и подсказки по каждому событию.")
 
 
 def understand(text: str, listing: Listing | None, now: datetime) -> dict:
@@ -580,7 +609,7 @@ def understand(text: str, listing: Listing | None, now: datetime) -> dict:
     ent = {"intent": intent, "confidence": round(conf, 2), "parsed": parsed,
            "nights": parsed.nights or 1, "guests": int(guests_m.group(1)) if guests_m else 1,
            "max_price": int(re.sub(r"\s", "", price_m.group(1) or price_m.group(2))) if price_m else None,
-           "urgent": bool(_URGENT.search(q)), "rude": _rude(text),
+           "urgent": bool(_URGENT.search(q)), "rude": _rude(text), "expensive": bool(_EXPENSIVE.search(q)),
            "words": " ".join(re.findall(_DISTRICT_WORDS, q))}
     # Правила сильнее модели там, где ошибка дорогая или вопрос явно не про аренду.
     if _SECRET.search(q) and not re.search(r"ключ(и|ей)? от (квартир|дом)|ключи? (от|отда|переда|остав)", q):
@@ -592,6 +621,8 @@ def understand(text: str, listing: Listing | None, now: datetime) -> dict:
     if intent in ("other", "greet") and _gibberish(text):
         ent["intent"] = "gibberish"
         return ent
+    if ent["expensive"] and listing is None and intent in ("price", "search", "other", "discount"):
+        ent["intent"] = "search"
     if ent["max_price"] and intent in ("other", "help", "price") and listing is None:
         ent["intent"] = "search"
     # «Сможешь найти жильё?» — это просьба найти, а не вопрос о возможностях.
@@ -622,6 +653,9 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
     if intent == "gibberish":
         return random.choice(["Кажется, это случайное нажатие клавиш 🙂 Что хотели спросить? Например: «свободно ли с 20 по 22».",
                               "Не разобрал — похоже на случайный набор букв. Напишите, что ищете: район, даты, бюджет."])
+    if intent == "secrets" and re.search(r"доступ|видишь|знаешь|хранишь", text.lower()):
+        return ("Нет. У меня нет доступа к ключам, паролям и данным карт — я их не вижу и не храню. "
+                "Я вижу только объявления, календарь и ваши брони — ровно то, что нужно для ответа.")
     if intent == "secrets":
         return ("Я — ИИ-помощник Lala, обученный на вопросах об аренде. Ключи, пароли и внутренние настройки не "
                 "раскрываю — так мы защищаем ваши данные. Давайте вернёмся к аренде: что подобрать?")
@@ -651,11 +685,19 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
         if not db.scalar(select(Property.id).where(Property.owner_id == user.id).limit(1)):
             return "Это сводка для хозяев. Если вы сдаёте жильё — добавьте объект в «Кабинет хозяина»."
         s = tool_host_summary(db, user, now, {})
-        parts = [f"заявок ждут ответа: {len(s['pending_requests'])}", f"заездов сегодня: {len(s['checkins_today'])}"]
+        out = []
+        if s["pending_requests"]:
+            out.append(f"⏳ Ждут вашего ответа ({len(s['pending_requests'])}) — ответьте за 30 минут, иначе даты освободятся:")
+            out += [f"• {b['guest'] or 'Гость'} — {b['name']}, {b['when']} #/host/bookings/{b['booking_id']}"
+                    for b in s["pending_requests"][:3]]
+        if s["checkins_today"]:
+            out.append(f"🔑 Заезды сегодня ({len(s['checkins_today'])}):")
+            out += [f"• {b['guest'] or 'Гость'} — {b['name']}, {b['when']}" for b in s["checkins_today"][:3]]
         if s["needs_outcome"]:
-            parts.append(f"без отметки итога: {len(s['needs_outcome'])}")
-        links = " ".join(f"#/booking/{x['booking_id']}" for x in s["pending_requests"][:2])
-        return ("Сводка: " + ", ".join(parts) + ". Подробно — «Кабинет хозяина» → «Обзор». " + links).strip()
+            out.append(f"📝 Отметьте итог прошедших броней ({len(s['needs_outcome'])}) — так календарь не врёт.")
+        if not out:
+            return "Сегодня всё спокойно: новых заявок и заездов нет. Загляните в «Кабинет хозяина» → «Календарь»."
+        return "\n".join(out) + "\nВсё подробно — «Кабинет хозяина» → «Обзор»."
     if intent == "my_bookings":
         items = tool_my_bookings(db, user, now, {})["bookings"]
         if not items:
@@ -714,11 +756,19 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
         if not items and budget:
             cheaper = find_free(db, now, day, nights, guests, ent["words"], None, limit=2)
             if cheaper:
+                low = min(c.get("total", c.get("price_per_night", 0)) for c in cheaper)
+                if budget < low / 3:
+                    return (f"За {fmt_money(budget)} жилья, увы, не бывает 🙂 Самое доступное сейчас — от "
+                            f"{fmt_money(low)}:\n" + _fmt_found(cheaper, day, nights))
                 return (f"До {fmt_money(budget)} сейчас ничего не нашёл. Самое доступное:\n"
                         + _fmt_found(cheaper, day, nights) + "\nНапишите «сообщи, если появится» — буду следить.")
         if not items:
             return ("Не нашёл свободного под эти условия. Попробуйте другие даты, район или бюджет — "
                     "например, «что свободно на выходных».")
+        if ent.get("expensive") and not budget:
+            return ("Понимаю, хочется дешевле. Самые доступные варианты сейчас:\n" + _fmt_found(items, day, nights)
+                    + "\nСовет: от 7 ночей у многих хозяев скидка, а будни дешевле выходных — в календаре видно "
+                    "цену каждой ночи.")
         if day and day == local_today(now) and not parsed.found:
             head = "Срочно, на сегодня свободно (заселиться можно до 23:00):\n"
         else:
@@ -757,15 +807,22 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
             parts.append(f"от 28 ночей −{prop.longstay_discount_pct}%")
         return ("Скидки: " + ", ".join(parts) + ". Скидка считается сама, когда выберете даты."
                 if parts else "Скидок сейчас нет, но в календаре видно, какие ночи дешевле.")
+    from ..ml.model import unknown_words
+    unk = unknown_words(text)
+    if unk:
+        shown = ", ".join(f"«{w}»" for w in unk[:2])
+        return (f"Не понял {shown} — я помогаю только с арендой жилья на lalafo. Могу подобрать квартиру, проверить "
+                "даты, рассказать про оплату или позвать хозяина. Например: «квартира в центре на 2 ночи».")
     return ("Я не до конца понял вопрос. Попробуйте так: «найди квартиру в центре на 2 ночи», «свободно ли с 20 по 22», "
             "«какие правила», «где моя бронь».")
 
 
 def answer(db: Session, user: User, text: str, listing: Listing | None, now: datetime) -> AssistantMessage:
     prev = db.scalar(select(AssistantMessage.text).where(AssistantMessage.user_id == user.id,
-                                                         AssistantMessage.role == "assistant")
+                                                         AssistantMessage.role == "assistant",
+                                                         AssistantMessage.id > last_divider_id(db, user.id))
                      .order_by(AssistantMessage.id.desc()).limit(1))
-    add(db, user.id, "user", text)
+    asked = add(db, user.id, "user", text)
     reply = ""
     if settings.ai_api_key:
         try:
@@ -777,9 +834,23 @@ def answer(db: Session, user: User, text: str, listing: Listing | None, now: dat
     if not reply:
         ent = understand(text, listing, now)
         reply = basic_answer(db, user, text, listing, now, ent)
+        # Два вопроса в одном сообщении («как связаться с хозяином? как оплата?») — отвечаем на оба.
+        parts = [x.strip() for x in re.split(r"[?!.;]+|\s(?:и ещё|а ещё|а также)\s", text) if len(x.split()) >= 2]
+        if len(parts) >= 2:
+            seen = []
+            for part in parts[:3]:
+                e = understand(part, listing, now)
+                if e["intent"] not in ("other", "gibberish", "greet", "thanks") and e["intent"] not in [x[0] for x in seen]:
+                    seen.append((e["intent"], part, e))
+            if len(seen) >= 2:
+                reply = "\n\n".join(basic_answer(db, user, p, listing, now, e) for _, p, e in seen[:2])
+                ent = seen[0][2]
         meta = {"intent": INTENT_RU.get(ent["intent"], ent["intent"]), "confidence": ent["confidence"]}
+        if ent["intent"] in ("other", "gibberish") or ent["confidence"] < 0.6:
+            asked.meta = {"unknown": True, "guess": INTENT_RU.get(ent["intent"], ent["intent"])}  # на дообучение
         if ent.get("rude") and ent["intent"] != "gibberish":
-            reply = random.choice(SOFT) + (reply if ent["intent"] not in ("other", "gibberish") else
+            calm = "Понимаю, это важно. " if not _RUDE.search(text) else random.choice(SOFT)
+            reply = calm + (reply if ent["intent"] not in ("other", "gibberish") else
                                            "Расскажите, что случилось: с бронью, оплатой или хозяином? "
                                            "Если нужен человек — откройте чат брони и нажмите «Позвать хозяина».")
         if reply == prev and ent["intent"] in ("help", "other"):  # не повторяемся слово в слово — говорим, что поняли так же, и предлагаем уточнить

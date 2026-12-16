@@ -115,3 +115,18 @@ def reset(db: DB):
     seed(db)
     log.info("admin: demo data reset")
     return {"ok": True, "seeded_at": utcnow().isoformat() + "Z"}
+
+
+@router.get("/unknown-questions")
+def unknown_questions(db: DB):
+    """Вопросы, которые Lala AI не понял или понял неуверенно, — материал для дообучения модели.
+
+    Команда размечает их (какое это намерение) и добавляет в backend/app/ml/dataset.py,
+    затем `python -m app.ml.train` переобучает модель. Имена и контакты сюда не попадают — только текст.
+    """
+    from ..models import AssistantMessage
+    rows = db.scalars(select(AssistantMessage).where(AssistantMessage.role == "user")
+                      .order_by(AssistantMessage.id.desc()).limit(500))
+    items = [{"text": m.text, "guess": (m.meta or {}).get("guess", ""), "at": m.created_at.isoformat() + "Z"}
+             for m in rows if (m.meta or {}).get("unknown")]
+    return {"items": items[:50]}

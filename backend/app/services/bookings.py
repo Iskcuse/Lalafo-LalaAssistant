@@ -443,7 +443,8 @@ def cancel(db: Session, booking: Booking, actor: User, side: str, reason: str, n
         text = f"Бронь {booking.code} отменена ({when(booking)})"
         if side == "host" and refund:
             text += f". Возврат {fmt_money(refund)} оформлен полностью"
-        notify(db, other, "cancelled", text, f"#/booking/{booking.id}")
+        notify(db, other, "cancelled", text,
+               f"#/host/bookings/{booking.id}" if side == "guest" else f"#/booking/{booking.id}")
         kept = f" Удержано по правилам отмены: {fmt_money(terms['penalty'])}." if terms["penalty"] else ""
         back = f" Гостю возвращено {fmt_money(refund)}." if refund else ""
         msg = f"Бронь {booking.code} отменена ({who.lower()}).{kept}{back}"
