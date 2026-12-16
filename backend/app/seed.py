@@ -202,9 +202,9 @@ def seed(db: Session) -> None:
     db.add(conv)
     db.flush()
     db.add_all([
-        Message(conversation_id=conv.id, kind="bot", text="Здравствуйте! Я бот-помощник «Уютная квартира в центре». "
-                "Спросите про свободные даты, цену, адрес или заселение. Чтобы написать хозяину лично, нажмите "
-                "«Позвать хозяина».", created_at=now - timedelta(days=13)),
+        Message(conversation_id=conv.id, kind="bot", text="Здравствуйте! Я Lala AI, отвечаю за хозяина "
+                "«Уютная квартира в центре». Спросите про свободные даты, цену, адрес или заселение. "
+                "Чтобы написать хозяину лично, нажмите «Позвать хозяина».", created_at=now - timedelta(days=13)),
         Message(conversation_id=conv.id, sender_id=guest.id, kind="text", text="Можно ли с ребёнком?",
                 created_at=now - timedelta(days=13)),
         Message(conversation_id=conv.id, sender_id=host.id, kind="text", text="Да, конечно, есть детская кроватка.",

@@ -1,4 +1,4 @@
-// Чат lalafo с карточками броней, запросами оплаты, ботом быстрых ответов и шаблонами хозяина.
+// Чат lalafo с карточками броней, запросами оплаты, ответами Lala AI за хозяина и шаблонами хозяина.
 import { api } from '../api.js';
 import { $, $$, busy, esc, hhmm, money, stateView, toast } from '../ui.js';
 import { session } from '../session.js';
@@ -17,7 +17,7 @@ export async function render(main, convId) {
     const cm = $('#cm');
     const host = data.side === 'host';
     cm.innerHTML = `<div class="chat-top"><div><a href="#/chat" class="small">‹ Все чаты</a> <b>${esc(data.property.name)}</b><div class="small muted">${host ? 'Гость' : 'Хозяин'}: ${esc(data.other)}</div></div>
-      ${host ? `<label class="switch small" title="Бот отвечает на типовые вопросы"><input type="checkbox" id="bot" ${data.bot_enabled ? 'checked' : ''}>Бот</label>`
+      ${host ? `<label class="switch small" title="Lala AI отвечает гостю за вас на типовые вопросы: даты, цена, адрес, заезд, правила"><input type="checkbox" id="bot" ${data.bot_enabled ? 'checked' : ''}>Lala AI отвечает</label>`
         : (data.bot_enabled ? '<button class="btn ghost small" id="call">Позвать хозяина</button>' : '<span class="tag green">Отвечает хозяин</span>')}</div>
       <div class="msgs" id="msgs">${data.messages.map((m) => msgHtml(m, host)).join('')}</div>
       ${host && data.templates ? `<div class="quick">${data.templates.map((t) => `<button class="chip" data-tpl="${t.id}" title="${esc(t.text)}">${esc(t.title)}</button>`).join('')}</div>` : ''}
@@ -32,7 +32,7 @@ export async function render(main, convId) {
     $$('[data-q]').forEach((b) => { b.onclick = () => send(b.dataset.q); });
     $$('[data-tpl]').forEach((b) => { b.onclick = () => { const t = data.templates.find((x) => String(x.id) === b.dataset.tpl); $('#text').value = t.text; $('#text').focus(); }; });
     const call = $('#call'); if (call) call.onclick = () => busy(call, async () => { draw(await api.post(`/api/conversations/${convId}/call-host`)); toast('Хозяин получил уведомление'); });
-    const bot = $('#bot'); if (bot) bot.onchange = async () => { await api.patch(`/api/host/conversations/${convId}`, { bot_enabled: bot.checked }); toast(bot.checked ? 'Бот снова отвечает на типовые вопросы' : 'Бот выключен в этом чате'); };
+    const bot = $('#bot'); if (bot) bot.onchange = async () => { await api.patch(`/api/host/conversations/${convId}`, { bot_enabled: bot.checked }); toast(bot.checked ? 'Lala AI снова отвечает гостю на типовые вопросы' : 'Lala AI выключена в этом чате — отвечаете вы'); };
     $$('[data-pay]', msgs).forEach((b) => { b.onclick = () => busy(b, async () => {
       try { await api.post(`/api/payments/${b.dataset.pay}/pay`, { success: b.dataset.ok === '1' }); toast(b.dataset.ok === '1' ? 'Оплата прошла' : 'Оплата не прошла'); draw(await api.get(`/api/conversations/${convId}`)); } catch (err) { toast(err.message); }
     }); });
@@ -62,7 +62,7 @@ function msgHtml(m, host) {
       <dt>Статус</dt><dd>${{ requested: 'ждёт оплаты', succeeded: 'оплачено', failed: 'не прошла' }[p.status]}</dd></dl>${actions}</div>${t}</div>`;
   }
   const cls = m.kind === 'bot' ? 'bot' : (m.kind === 'system' ? 'system' : (m.mine ? 'me' : ''));
-  // Кто пишет: имя и роль над сообщением (как «Бот · быстрый ответ» у бота).
+  // Кто пишет: имя и роль над сообщением (как «Lala AI · отвечает за хозяина» у ответов Lala).
   const who = m.author && m.kind === 'text' ? `<span class="who ${m.author.role === 'Хозяин' ? 'host' : 'guest'}">${m.mine ? 'Вы' : esc(m.author.name)} · ${m.author.role.toLowerCase()}</span>` : '';
   return `<div class="msg ${cls}">${who}${esc(m.text)}${m.kind === 'system' ? '' : t}</div>`;
 }

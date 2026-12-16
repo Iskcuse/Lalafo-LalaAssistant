@@ -210,7 +210,7 @@ details.more[open] summary::after { content: "−"; }
 .msg { max-width: 78%; padding: 9px 12px; border-radius: 12px; background: #fff; border: 1px solid var(--line); font-size: 14px; white-space: pre-wrap; }
 .msg.me { align-self: flex-end; background: #dcf5e6; border-color: #c4ead4; }
 .msg.bot { border-color: #cfe0fb; background: #f3f7ff; }
-.msg.bot::before { content: "Бот · быстрый ответ"; display: block; font-size: 11px; color: var(--blue); font-weight: 600; }
+.msg.bot::before { content: "✦ Lala AI · отвечает за хозяина"; display: block; font-size: 11px; color: var(--blue); font-weight: 600; }
 .msg.system { align-self: center; background: none; border: 0; color: var(--muted); font-size: 12px; text-align: center; }
 .msg .t { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
 .bk-card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px; min-width: 240px; }
@@ -342,6 +342,8 @@ details.more[open] summary::after { content: "−"; }
 .ai-msg.event { background: #fffbea; border-color: #f2c94c; }
 .ai-who { display: block; font-size: 11px; font-weight: 700; color: #0e7c8a; margin-bottom: 3px; }
 .ai-msg.event .ai-who { color: #8a5a00; }
+.ai-msg.event.done { background: #ecf8f0; border-color: #8fd3a8; }
+.ai-msg.event.done .ai-who { color: #1a7f45; }
 .ai-link { font-weight: 600; color: var(--green-d); white-space: nowrap; }
 .ai-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .ai-chips { display: flex; gap: 6px; overflow-x: auto; padding: 8px 12px 0; }

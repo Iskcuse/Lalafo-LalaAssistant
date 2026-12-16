@@ -10,7 +10,7 @@
 |---|---|---|---|
 | Исследователь | Naritta Dzheenbekova | siwqh | Опрос 33 человек, анализ ответов, доказательства проблемы |
 | Backend | Iskhak Asanov | Iskcuse | FastAPI, PostgreSQL, ML-модель Lala AI, деплой на Render, координация |
-| Frontend | _[Имя Фамилия]_ | _[логин]_ | Календарь, кабинет хозяина, окно Lala AI |
+| Frontend | Ainuru Abilmukanova | sseirl | Календарь, кабинет хозяина, окно Lala AI |
 | Дизайн | Seiil Arapbaeva | arapbaeva | Экраны в Figma, презентация |
 | Питч | _[Имя Фамилия]_ | _[логин]_ | Выступление, ответы жюри, демо |
 

@@ -53,7 +53,7 @@ def _state(db, user, chat: int | None = None) -> dict:
     is_host = bool(db.scalar(select(Property.id).where(Property.owner_id == user.id).limit(1)))
     return {"mode": ai.mode(), "unread": unread, "chat": start, "current": start == current,
             "training": user.ai_training, "chats_count": len(divs) + 1, "is_host": is_host, "has_older": bool(divs),
-            "messages": [ai.message_dict(m) for m in msgs]}
+            "messages": [ai.message_dict(m, db) for m in msgs]}
 
 
 @router.get("")
@@ -133,7 +133,7 @@ def ask(body: Ask, user: CurrentUser, db: DB):
     listing = db.get(Listing, body.listing_id) if body.listing_id else None
     reply = ai.answer(db, user, body.text.strip(), listing, utcnow())
     db.commit()
-    return {"reply": ai.message_dict(reply), **_state(db, user)}
+    return {"reply": ai.message_dict(reply, db), **_state(db, user)}
 
 
 @router.get("/watches")

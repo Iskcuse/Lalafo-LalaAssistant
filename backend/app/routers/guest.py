@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
-from sqlalchemy import or_, select, update
+from sqlalchemy import func, or_, select, update
 
 from ..models import (
     Booking,
@@ -211,9 +211,9 @@ def open_conversation(listing_id: int, user: CurrentUser, db: DB):
         raise HTTPException(409, "Это ваше объявление")
     conv = chat.conversation_for(db, listing.property, user, listing.id)
     if not db.scalar(select(Message.id).where(Message.conversation_id == conv.id)):
-        chat._add(db, conv, "bot", f"Здравствуйте! Я бот-помощник «{listing.property.name}». Спросите про "
-                                   f"свободные даты, цену, адрес или заселение. Чтобы написать хозяину лично, "
-                                   f"нажмите «Позвать хозяина».")
+        chat._add(db, conv, "bot", f"Здравствуйте! Я Lala AI, отвечаю за хозяина «{listing.property.name}». "
+                                   "Спросите про свободные даты, цену, адрес или заселение. "
+                                   "Чтобы написать хозяину лично, нажмите «Позвать хозяина».")
     db.commit()
     return {"id": conv.id}
 
@@ -226,6 +226,10 @@ def conversation(conv_id: int, user: CurrentUser, db: DB):
     msgs = db.scalars(select(Message).where(Message.conversation_id == conv.id).order_by(Message.id))
     data = conversation_dict(db, conv, user)
     data["messages"] = [message_dict(db, m, user, side, now) for m in msgs]
+    # Открыл чат — сообщения в нём прочитаны, цифра у «Чатов» уменьшается.
+    db.execute(update(Notification).where(Notification.user_id == user.id, Notification.is_read.is_(False),
+                                          Notification.link == f"#/chat/{conv.id}").values(is_read=True))
+    db.commit()
     if side == "host":
         from ..models import QuickReplyTemplate
         chat.ensure_default_templates(db, user.id)
@@ -266,7 +270,10 @@ def notifications(user: CurrentUser, db: DB):
     items = list(db.scalars(select(Notification).where(Notification.user_id == user.id)
                             .order_by(Notification.id.desc()).limit(30)))
     unread = sum(1 for n in items if not n.is_read)
-    return {"unread": unread, "last_id": items[0].id if items else 0,
+    # Отдельно — непрочитанные сообщения в чатах: это цифра у вкладки «Чаты», а не у колокольчика.
+    chat_unread = db.scalar(select(func.count(Notification.id)).where(
+        Notification.user_id == user.id, Notification.is_read.is_(False), Notification.link.like("#/chat/%"))) or 0
+    return {"unread": unread, "chat_unread": chat_unread, "last_id": items[0].id if items else 0,
             "items": [{"id": n.id, "kind": n.kind, "text": n.text, "link": n.link, "read": n.is_read}
                       for n in items]}
 

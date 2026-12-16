@@ -1,19 +1,19 @@
-"""Чат гостя с хозяином: карточки броней, запросы оплаты, быстрые ответы бота и шаблоны хозяина.
+"""Чат гостя с хозяином: карточки броней, запросы оплаты, ответы Lala AI за хозяина и шаблоны хозяина.
 
-Бот — не ИИ: он отвечает на типовые вопросы (свободно ли, цена, адрес, заезд, правила) по данным
-объекта и календаря. Кнопка «Позвать хозяина» выключает бота в этом чате и уведомляет хозяина.
+Пока хозяин не выключил Lala AI в чате (bot_enabled), на типовые вопросы гостя отвечает Lala — та же
+ML-модель, что и в окне помощника, а факты (свободные даты, цена, правила) берутся из календаря объекта.
+Кнопка «Позвать хозяина» выключает Lala в этом чате и уведомляет хозяина.
 """
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import Booking, Conversation, Message, Payment, Property, QuickReplyTemplate, User
-from ..timeutil import fmt_date, fmt_money, local_today, parse_hhmm, plural, to_local, utcnow
-from .date_parser import detect_intent, parse_dates
+from ..timeutil import fmt_money, parse_hhmm, to_local, utcnow
 from .notify import notify
 
 PAYMENT_METHOD_RU = {"qr": "QR-код", "mbank": "MBANK", "odengi": "О!Деньги", "visa": "Карта VISA",
@@ -115,7 +115,7 @@ def call_host(db: Session, conv: Conversation, guest: User, now: datetime) -> Me
     tail = " Сейчас нерабочее время хозяина, он ответит утром." if _host_off_hours(host, now) else ""
     notify(db, conv.host_id, "call_host", f"{guest.name} просит ответить лично в чате по «{conv.property.name}»",
            f"#/chat/{conv.id}")
-    return _add(db, conv, "system", "Гость попросил ответить хозяина. Бот больше не отвечает в этом чате." + tail)
+    return _add(db, conv, "system", "Гость попросил ответить хозяина. Lala AI больше не отвечает в этом чате." + tail)
 
 
 def host_message(db: Session, conv: Conversation, host: User, text: str) -> Message:
@@ -124,47 +124,31 @@ def host_message(db: Session, conv: Conversation, host: User, text: str) -> Mess
     return _add(db, conv, "text", text, host.id)
 
 
-def bot_reply(db: Session, conv: Conversation, text: str, now: datetime) -> str:
-    """Быстрый ответ по данным объекта. Цены и свободные даты считает тот же код, что и бронь."""
-    from . import availability as av
-    from .pricing import quote
+# На что Lala отвечает в чате за хозяина. Остальное (поиск другого жилья, личные вопросы) — не её дело в чужом чате.
+CHAT_INTENTS = {"availability", "price", "rules", "times", "address", "deposit", "cancel", "discount", "listing_info",
+                "how_calendar", "payment", "watch"}
 
-    prop = conv.property
-    q = text.lower()
-    intent = detect_intent(text)
-    if re.search(r"правил|кур|животн|шум|вечеринк", q):
-        return f"Правила: {prop.rules or 'особых правил нет'}"
-    if intent == "where":
-        return f"{prop.city}, {prop.district}. Точный адрес хозяин пришлёт после подтверждения брони."
-    if intent == "times":
-        return (f"Заезд с {prop.checkin_time}, выезд до {prop.checkout_time}. Ранний заезд или поздний выезд можно "
-                f"запросить при бронировании.")
-    if intent == "discount":
-        parts = []
-        if prop.weekly_discount_pct:
-            parts.append(f"от 7 ночей −{prop.weekly_discount_pct}%")
-        if prop.longstay_discount_pct:
-            parts.append(f"от 28 ночей −{prop.longstay_discount_pct}%")
-        return "Скидки: " + ", ".join(parts) + "." if parts else "Скидок сейчас нет, цена указана в календаре."
-    parsed = parse_dates(text, local_today(now))
-    if parsed.found:
-        nights = parsed.nights or 1
-        start, end = av.window(prop, "daily", parsed.check_in, nights)
-        if start <= now:
-            return "Эта дата уже прошла. Напишите даты заезда и выезда, например «с 20 по 22»."
-        if av.find_conflict(db, prop, start, end, now):
-            alts = av.alternative_dates(db, prop, "daily", parsed.check_in, nights, now)
-            tail = f" Свободно с {fmt_date(alts[0])} на {plural(nights, 'ночь', 'ночи', 'ночей')}." if alts else ""
-            return f"На {fmt_date(parsed.check_in)} занято.{tail} Выберите даты в календаре объявления."
-        price = quote(prop, prop.price_rules, "daily", start, end, 1, now=now)
-        return (f"Свободно: {fmt_date(parsed.check_in)} → {fmt_date(parsed.check_in + timedelta(days=nights))}, "
-                f"{plural(nights, 'ночь', 'ночи', 'ночей')}, {fmt_money(price.total)}"
-                + (f" + залог {fmt_money(prop.deposit)}" if prop.deposit else "")
-                + ". Бронируйте в объявлении — даты закрепятся за вами.")
-    if re.search(r"цен|сколько|стоит|стоимост", q):
-        return (f"Сутки — {fmt_money(prop.price_daily)}"
-                + (f", ночи пт и сб — {fmt_money(prop.price_weekend)}" if prop.price_weekend else "")
-                + (f", почасово — {fmt_money(prop.price_hourly)}/ч" if prop.price_hourly else "")
-                + ". Точную сумму покажет календарь, когда выберете даты.")
-    return ("Я бот-помощник, отвечаю на типовые вопросы: свободные даты, цена, адрес, заезд, правила. "
-            "Чтобы написать хозяину лично, нажмите «Позвать хозяина».")
+
+def bot_reply(db: Session, conv: Conversation, text: str, now: datetime) -> str:
+    """Ответ Lala AI в чате объявления: намерение — своя ML-модель, факты — календарь и данные объекта."""
+    from ..models import Listing
+    from . import assistant as ai
+
+    listing = db.get(Listing, conv.listing_id) if conv.listing_id else None
+    if listing is None:
+        listing = db.scalars(select(Listing).where(Listing.property_id == conv.property_id).limit(1)).first()
+    guest = db.get(User, conv.guest_id)
+    ent = ai.understand(text, listing, now)
+    intent = ent["intent"]
+    if intent == "search" and ent["parsed"].found:
+        intent = ent["intent"] = "availability"
+    if intent in ("greet", "thanks"):
+        return ("Здравствуйте! Я Lala AI, отвечаю за хозяина на типовые вопросы: свободные даты, цена, адрес, "
+                "заезд, правила. Спросите, например: «свободно ли с 20 по 22?»" if intent == "greet" else
+                "Пожалуйста! Если нужно что-то обсудить лично — нажмите «Позвать хозяина».")
+    if intent == "human":
+        return "Нажмите «Позвать хозяина» вверху чата — я замолчу, а хозяину придёт уведомление."
+    if listing is not None and intent in CHAT_INTENTS:
+        return ai.basic_answer(db, guest, text, listing, now, ent)
+    return ("Этот вопрос лучше задать хозяину — нажмите «Позвать хозяина». Я, Lala AI, отвечаю здесь на типовые "
+            "вопросы: свободные даты, цена, адрес, заезд, правила.")

@@ -272,3 +272,39 @@ def test_open_listing_context(guest):
     assert "что свободно" in text and "сегодня" in text
     about = guest.post("/api/assistant/messages", {"text": "расскажи про эту квартиру", "listing_id": 1}).json()
     assert "Ночь —" in about["reply"]["text"] and "Хозяин" in about["reply"]["text"]
+
+
+def test_host_questions_answered_from_real_data(guest, host, today):
+    from conftest import D, booking_body
+    b = guest.post("/api/listings/1/bookings", booking_body(today + D(13))).json()
+    r = _ask(host, "какие заявки ждут ответа?")
+    assert f"#/host/bookings/{b['id']}" in r and "30 минут" in r
+    assert "Запросить оплату" in _ask(host, "как запросить оплату у гостя?")
+    assert "Закрыть даты" in _ask(host, "как закрыть даты на ремонт?")
+    assert "Бронь со звонка" in _ask(host, "гость позвонил, как записать?")
+    assert "заезжают" in _ask(host, "кто заезжает завтра?").lower()
+    host.post(f"/api/host/bookings/{b['id']}/confirm")
+    r = _ask(host, "что у меня сегодня?")
+    assert "не оплачены" in r and f"#/host/bookings/{b['id']}" in r
+    # Гость спрашивает «хозяйское» — получает ответ гостя, а не чужую сводку.
+    assert "#/booking/" in _ask(guest, "покажи мои заказы")
+
+
+def test_event_turns_done_after_host_acts(guest, host, today):
+    from conftest import D, booking_body
+    b = guest.post("/api/listings/1/bookings", booking_body(today + D(13))).json()
+    ev = [m for m in _feed(host)["messages"] if m["role"] == "event" and "заявка" in m["text"].lower()][-1]
+    assert ev["done"] is False
+    host.post(f"/api/host/bookings/{b['id']}/confirm")
+    ev = [m for m in _feed(host)["messages"] if m["id"] == ev["id"]][0]
+    assert ev["done"] is True
+
+
+def test_chat_answered_by_lala_and_chat_badge(guest, host, today):
+    conv = guest.post("/api/listings/1/conversation").json()["id"]
+    r = guest.post(f"/api/conversations/{conv}/messages", {"text": "какие правила?"}).json()
+    assert r["messages"][-1]["sender"] == "bot" and "Правила" in r["messages"][-1]["text"]
+    guest.post(f"/api/conversations/{conv}/call-host")
+    assert host.get("/api/notifications").json()["chat_unread"] == 1
+    host.get(f"/api/conversations/{conv}")
+    assert host.get("/api/notifications").json()["chat_unread"] == 0

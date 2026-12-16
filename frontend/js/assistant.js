@@ -28,7 +28,8 @@ function chips() {
 // Ссылки вида #/l/3 и #/booking/7 в тексте помощника превращаются в кнопки.
 function formatText(text) {
   return esc(text)
-    .replace(/#\/host\/bookings\/(\d+)/g, '<a class="ai-link" href="#/host/bookings/$1">ответить →</a>')
+    .replace(/#\/host\/bookings\/(\d+)/g, '<a class="ai-link" href="#/host/bookings/$1">открыть →</a>')
+    .replace(/#\/chat\/(\d+)/g, '<a class="ai-link" href="#/chat/$1">в чат →</a>')
     .replace(/#\/l\/(\d+)/g, '<a class="ai-link" href="#/l/$1">открыть →</a>')
     .replace(/#\/booking\/(\d+)/g, '<a class="ai-link" href="#/booking/$1">бронь →</a>')
     .replace(/\n/g, '<br>');
@@ -41,10 +42,12 @@ function bubble(m) {
   }
   const links = m.role === 'event' && m.links && m.links.length
     ? `<div class="ai-links">${m.links.map((l) => `<a class="ai-chip" href="${esc(l.href)}">${esc(l.label)}</a>`).join('')}</div>` : '';
-  const label = m.role === 'user' ? '' : `<span class="ai-who">${m.role === 'event' ? '🔔 Lala AI · событие' : 'Lala AI'}</span>`;
+  // Событие с действием: пока не сделано — жёлтое, сделано (заявку подтвердили, оплатили…) — зелёное.
+  const evLabel = m.done === true ? '✅ Lala AI · сделано' : (m.done === false ? '🔔 Lala AI · ждёт действия' : '🔔 Lala AI · событие');
+  const label = m.role === 'user' ? '' : `<span class="ai-who">${m.role === 'event' ? evLabel : 'Lala AI'}</span>`;
   // Своя ML-модель: показываем, как она поняла вопрос, — это видно и жюри, и нам для дообучения.
   const meta = m.meta && m.meta.intent ? `<span class="ai-meta">понял как: ${esc(m.meta.intent)} · ${Math.round(m.meta.confidence * 100)}%</span>` : '';
-  return `<div class="ai-msg ${m.role}">${label}${formatText(m.text)}${links}${meta}</div>`;
+  return `<div class="ai-msg ${m.role}${m.done === true ? ' done' : ''}">${label}${formatText(m.text)}${links}${meta}</div>`;
 }
 
 function cooling() { return state.cooldownUntil > Date.now(); }
@@ -180,7 +183,7 @@ async function poll() {
     const data = await api.get('/api/assistant/unread');
     state.mode = data.mode;
     if (state.open) {
-      if (data.unread) { await load(); renderPanel(); api.post('/api/assistant/read').catch(() => {}); state.unread = 0; }
+      if (data.unread) { await load(); renderPanel(); api.post('/api/assistant/read').catch(() => {}); state.unread = 0; } else refreshDone();
     } else {
       if (data.unread > state.unread) peek();
       state.unread = data.unread;
@@ -188,6 +191,19 @@ async function poll() {
     renderFab();
   } catch { /* сеть пропала — попробуем позже */ }
 }
+
+// Хозяин подтвердил заявку или гость оплатил — событие в ленте становится зелёным «сделано».
+const doneSig = (list) => list.filter((m) => m.role === 'event').map((m) => `${m.id}:${m.done}`).join(',');
+async function refreshDone() {
+  if (!state.open || state.busy || state.view !== 'chat' || !session.user) return;
+  try {
+    const before = doneSig(state.messages);
+    await load();
+    const input = $('#ai-input');
+    if (doneSig(state.messages) !== before && !(input && input.value)) renderPanel();
+  } catch { /* не важно */ }
+}
+window.addEventListener('hashchange', () => setTimeout(refreshDone, 700));
 
 async function peek() {
   try {

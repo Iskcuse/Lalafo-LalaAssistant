@@ -352,7 +352,7 @@ def test_chat_bot_and_call_host(guest, host, today):
     conv = guest.post("/api/listings/1/conversation").json()["id"]
     d = today + D(13)
     r = guest.post(f"/api/conversations/{conv}/messages", {"text": f"свободно с {d.day}.{d.month} на 2 ночи?"}).json()
-    assert r["messages"][-1]["sender"] == "bot" and "Свободно" in r["messages"][-1]["text"]
+    assert r["messages"][-1]["sender"] == "bot" and "свободно" in r["messages"][-1]["text"].lower()
     r = guest.post(f"/api/conversations/{conv}/call-host").json()
     assert not r["bot_enabled"]
     assert any(n["kind"] == "call_host" for n in host.get("/api/notifications").json()["items"])

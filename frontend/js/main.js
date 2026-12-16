@@ -98,7 +98,7 @@ export function renderNav() {
     <a href="#/" class="${mode(/^#?\/?$/)}">Все объявления</a>
     <a href="#/rent" class="${mode(/^#\/(rent|search|l\/|checkout)/)}">🔑 Снять жильё</a>
     <a href="#/me/bookings" class="${mode(/^#\/(me\/bookings|booking\/)/)}">📅 Мои брони</a>
-    <a href="#/chat" class="${mode(/^#\/chat/)}">💬 Чаты${unread ? ` <span class="badge-inline">${unread}</span>` : ''}</a>
+    <a href="#/chat" class="${mode(/^#\/chat/)}">💬 Чаты${session.chatUnread ? ` <span class="badge-inline">${session.chatUnread}</span>` : ''}</a>
     <a href="#/favorites" class="${mode(/^#\/favorites/)}">♡ Избранное</a>
     <span class="grow"></span>
     <a href="#/host" class="host-link ${mode(/^#\/host/)}">🏠 Кабинет хозяина</a>
@@ -111,7 +111,7 @@ export function renderNav() {
   $('#tabbar').innerHTML = `
     <a href="#/rent" class="${on(/^#?\/?$|^#\/(rent|search)|^#\/l\//)}">${icons.search}Снять</a>
     <a href="#/favorites" class="${on(/^#\/favorites/)}">${icons.heart.replace('#1d2430', 'currentColor')}Избранное</a>
-    <a href="#/chat" class="${on(/^#\/chat/)}">${icons.chat}Чаты${unread ? '<span class="badge" style="right:22%">' + unread + '</span>' : ''}</a>
+    <a href="#/chat" class="${on(/^#\/chat/)}">${icons.chat}Чаты${session.chatUnread ? '<span class="badge" style="right:22%">' + session.chatUnread + '</span>' : ''}</a>
     <a href="#/me/bookings" class="${on(/^#\/me|^#\/booking/)}">${icons.cal}Брони</a>
     <a href="${user ? '#/host' : '#/login'}" class="${on(/^#\/host|^#\/login/)}">${icons.home}${user ? 'Аренда' : 'Войти'}</a>`;
   if (!user) return;
@@ -125,6 +125,7 @@ export function renderNav() {
     list.innerHTML = data.items.length ? data.items.map((n) => `<a href="${esc(n.link || '#/')}"${n.read ? '' : ' style="font-weight:600"'}>${esc(n.text)}</a>`).join('') : '<div class="small muted" style="padding:10px">Уведомлений пока нет</div>';
     await api.post('/api/notifications/read');
     session.unread = 0;
+    session.chatUnread = 0;
   };
   $('#logout').onclick = async () => { await api.post('/api/auth/logout'); session.user = null; location.hash = '#/'; route(); };
 }
@@ -146,6 +147,7 @@ async function poll() {
     const data = await api.get('/api/notifications');
     const fresh = data.items.filter((n) => n.id > session.lastNotif && !n.read);
     session.unread = data.unread;
+    session.chatUnread = data.chat_unread || 0;
     if (session.lastNotif && fresh.length) {
       for (const n of fresh.slice(0, 2)) toast(n.text, n.link);
       const typing = document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
@@ -176,11 +178,13 @@ document.addEventListener('click', (e) => {
 });
 
 window.addEventListener('hashchange', () => { document.getElementById('modal-root').innerHTML = ''; route(); });
+// Открыли чат — через полсекунды обновим цифру у «Чатов» (сервер уже отметил сообщения прочитанными).
+window.addEventListener('hashchange', () => { if (/^#\/chat\/\d+/.test(location.hash)) setTimeout(poll, 600); });
 (async () => {
   await session.load();
   if (session.user) {
     const data = await api.get('/api/notifications').catch(() => null);
-    if (data) { session.lastNotif = data.last_id; session.unread = data.unread; }
+    if (data) { session.lastNotif = data.last_id; session.unread = data.unread; session.chatUnread = data.chat_unread || 0; }
   }
   await route();
   setInterval(poll, 10000);

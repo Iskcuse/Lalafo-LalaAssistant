@@ -72,9 +72,57 @@ def last_divider_id(db: Session, user_id: int) -> int:
 DIVIDER = "— Новый разговор —"
 
 
-def message_dict(m: AssistantMessage) -> dict:
+def _event_kind(m: AssistantMessage) -> str:
+    kind = (m.meta or {}).get("event")
+    if kind:
+        return kind
+    t = m.text.lower()  # события, созданные до того, как мы стали записывать их вид
+    for word, k in (("новая заявка", "new_request"), ("запрос на оплату", "payment"), ("подтверждена", "confirmed"),
+                    ("предложили", "modification"), ("просит ответить", "call_host"), ("новый отзыв", "review"),
+                    ("оспаривает", "dispute")):
+        if word in t:
+            return k
+    return ""
+
+
+def event_done(db: Session, m: AssistantMessage) -> bool | None:
+    """Событие с действием: сделано ли оно уже. None — событие только для сведения."""
+    if m.role != "event" or not m.links or m.text == DIVIDER:
+        return None
+    from ..models import BookingModification, Conversation, Review
+    kind, href = _event_kind(m), m.links[0].get("href", "")
+    if kind == "call_host":
+        cm = re.match(r"#/chat/(\d+)", href)
+        conv = db.get(Conversation, int(cm.group(1))) if cm else None
+        return None if conv is None else not conv.host_requested
+    if kind == "review" and m.user_id:
+        last = db.scalars(select(Review).join(Property, Review.property_id == Property.id)
+                          .where(Property.owner_id == m.user_id, Review.created_at <= m.created_at)
+                          .order_by(Review.id.desc()).limit(1)).first()
+        return None if last is None else bool(last.owner_reply)
+    bm = re.match(r"#/(?:host/bookings|booking)/(\d+)", href)
+    b = db.get(Booking, int(bm.group(1))) if bm else None
+    if b is None:
+        return None
+    closed = b.status in ("REJECTED", "EXPIRED", "CANCELLED", "COMPLETED", "NO_SHOW")
+    if kind == "new_request":
+        return b.status != "PENDING"
+    if kind in ("payment", "confirmed") and href.startswith("#/booking/"):
+        return closed or b.payment_status in ("PAID", "REFUNDED")
+    if kind == "modification":
+        return closed or not db.scalar(select(BookingModification.id).where(BookingModification.booking_id == b.id,
+                                                                            BookingModification.status == "pending"))
+    if kind == "dispute":
+        return closed or not b.dispute
+    if kind == "completed" and href.startswith("#/booking/"):
+        return bool(db.scalar(select(Review.id).where(Review.booking_id == b.id)))
+    return None
+
+
+def message_dict(m: AssistantMessage, db: Session | None = None) -> dict:
     return {"id": m.id, "role": m.role, "text": m.text, "links": m.links or [], "meta": m.meta,
-            "created_at": m.created_at.isoformat() + "Z", "is_read": m.is_read}
+            "created_at": m.created_at.isoformat() + "Z", "is_read": m.is_read,
+            "done": event_done(db, m) if db is not None else None}
 
 
 def mode() -> str:
@@ -230,22 +278,50 @@ def tool_watch(db: Session, user: User, now: datetime, args: dict) -> dict:
 
 
 def tool_host_summary(db: Session, user: User, now: datetime, args: dict) -> dict:
-    from .bookings import STATUS_RU, needs_outcome, when
+    from ..models import Conversation
+    from .bookings import STATUS_RU, needs_outcome, payout, when
     props = list(db.scalars(select(Property).where(Property.owner_id == user.id)))
     if not props:
         return {"error": "у пользователя нет объектов"}
     ids = [p.id for p in props]
     bks = list(db.scalars(select(Booking).where(Booking.property_id.in_(ids),
-                                                Booking.status.in_(("PENDING", "CONFIRMED", "CHECKED_IN")))))
+                                                Booking.status.in_(("PENDING", "CONFIRMED", "CHECKED_IN")))
+                          .order_by(Booking.start_at)))
     today = local_today(now)
+
+    def item(b: Booking) -> dict:
+        return {"booking_id": b.id, "name": b.property.name, "guest": b.guest_name, "when": when(b),
+                "phone": b.guest_phone, "total": b.total}
+
+    # Деньги: что держит lalafo (безопасная сделка) и что уже пришло в этом месяце.
+    month = list(db.scalars(select(Booking).where(Booking.property_id.in_(ids),
+                                                  Booking.status.in_(("CONFIRMED", "CHECKED_IN", "COMPLETED", "NO_SHOW")),
+                                                  Booking.start_at >= now - timedelta(days=62))))
+    held, frozen, released = [], [], 0
+    for b in month:
+        p = payout(b, now)
+        if p["state"] == "HELD":
+            held.append({**item(b), "amount": p["amount"], "until": p["until"]})
+        elif p["state"] == "FROZEN":
+            frozen.append({**item(b), "amount": p["amount"]})
+        elif p["state"] in ("RELEASED", "DIRECT") and to_local(b.start_at).month == today.month:
+            released += p.get("amount") or b.total
+    chats = list(db.scalars(select(Conversation).where(Conversation.host_id == user.id,
+                                                       Conversation.host_requested.is_(True))))
     return {
         "properties": [p.name for p in props],
-        "pending_requests": [{"booking_id": b.id, "name": b.property.name, "guest": b.guest_name, "when": when(b)}
-                             for b in bks if b.status == "PENDING"],
-        "checkins_today": [{"booking_id": b.id, "name": b.property.name, "guest": b.guest_name, "when": when(b)}
-                           for b in bks if to_local(b.start_at).date() == today],
-        "needs_outcome": [{"booking_id": b.id, "name": b.property.name, "when": when(b)}
-                          for b in bks if needs_outcome(b, now)],
+        "pending_requests": [item(b) for b in bks if b.status == "PENDING"],
+        "unpaid": [item(b) for b in bks if b.status == "CONFIRMED" and b.payment_status == "UNPAID"
+                   and not needs_outcome(b, now)],
+        "checkins_today": [item(b) for b in bks if b.status in ("PENDING", "CONFIRMED")
+                           and to_local(b.start_at).date() == today],
+        "checkins_tomorrow": [item(b) for b in bks if b.status == "CONFIRMED"
+                              and to_local(b.start_at).date() == today + timedelta(days=1)],
+        "checkouts_today": [item(b) for b in bks if b.status == "CHECKED_IN" and to_local(b.end_at).date() == today],
+        "living_now": [item(b) for b in bks if b.status == "CHECKED_IN"],
+        "needs_outcome": [item(b) for b in bks if needs_outcome(b, now)],
+        "chats_waiting": [{"chat_id": c.id, "name": c.property.name} for c in chats],
+        "money_held": held, "money_frozen": frozen, "earned_this_month": released,
         "statuses": {STATUS_RU[s]: sum(1 for b in bks if b.status == s) for s in ("PENDING", "CONFIRMED", "CHECKED_IN")},
     }
 
@@ -265,7 +341,7 @@ TOOLS = {
     "watch_dates": (tool_watch, "Следить за датами объявления и написать пользователю, когда освободятся или их займут.",
                     {"listing_id": ("integer", "id объявления"), "check_in": ("string", "YYYY-MM-DD"),
                      "nights": ("integer", "ночей")}),
-    "host_summary": (tool_host_summary, "Для хозяина: заявки, заезды сегодня, брони без отметки итога.", {}),
+    "host_summary": (tool_host_summary, "Для хозяина: заявки, неоплаченные брони, заезды и выезды, чаты, деньги.", {}),
 }
 
 
@@ -386,7 +462,7 @@ TIPS = {
     "no_show": "Если вы приезжали или хозяин не пустил — нажмите «Оспорить» в брони в течение 3 дней.",
     "completed": "Если будет минутка — оставьте отзыв, он поможет другим гостям.",
     "modification": "Ответьте на предложение в брони.",
-    "new_request": "Ответьте в течение 30 минут, иначе заявка снимется сама и даты освободятся.",
+    "new_request": "Если не ответить, заявка снимется сама и даты освободятся.",
     "new_booking": "Бронь уже в вашем календаре.",
     "dispute": "Напишите гостю в чат — так спор решается быстрее. Выплата заморожена до решения.",
     "call_host": "Гость ждёт живого ответа в чате.",
@@ -408,7 +484,7 @@ def on_notify(db: Session, user_id: int, kind: str, text: str, link: str) -> Non
     host_side = (link or "").startswith("#/host")
     if host_side and kind in TIPS_HOST:
         links = [{"label": "Открыть", "href": link}] if link else []
-        add(db, user_id, "event", text.rstrip(".") + ". " + TIPS_HOST[kind], links)
+        add(db, user_id, "event", text.rstrip(".") + ". " + TIPS_HOST[kind], links).meta = {"event": kind}
         return
     if kind not in TIPS and kind not in LOST:
         return
@@ -429,7 +505,7 @@ def on_notify(db: Session, user_id: int, kind: str, text: str, link: str) -> Non
                 body += " На те же даты свободных вариантов сейчас нет — спросите меня про соседние даты."
     else:
         body += " " + TIPS[kind]
-    add(db, user_id, "event", body, links)
+    add(db, user_id, "event", body, links).meta = {"event": kind}
 
 
 # ---------------------------------------------------------------- ответы
@@ -535,7 +611,8 @@ INTENT_RU = {"greet": "приветствие", "help": "что умеешь", "
              "availability": "свободно ли", "price": "цена", "rules": "правила", "times": "заезд и выезд",
              "address": "адрес", "deposit": "залог", "cancel": "отмена и перенос", "discount": "скидки",
              "my_bookings": "мои брони", "watch": "следить за датами", "payment": "оплата",
-             "human": "позвать хозяина", "host_today": "сводка хозяина", "how_calendar": "как пользоваться календарём",
+             "human": "позвать хозяина", "host_today": "сводка хозяина", "host_requests": "заявки хозяина",
+             "host_money": "деньги хозяина", "host_guests": "гости хозяина", "host_howto": "как сделать в кабинете", "how_calendar": "как пользоваться календарём",
              "about_ai": "о помощнике", "complaint_ai": "недоволен помощником", "privacy": "обучение и данные", "listing_info": "об этом жилье", "secrets": "секреты", "offtopic": "не про аренду", "gibberish": "случайный набор",
              "other": "не понял"}
 HELLO = ("Привет! Я Lala AI. Подберу свободное жильё на ваши даты, проверю объявление, расскажу правила, залог и "
@@ -554,6 +631,9 @@ _MATH = re.compile(r"(синус|косинус|тангенс|логарифм|
                    r"сколько будет)", re.I)
 _BUDGET = re.compile(r"(?:до|за|по цене|цене|около|не дороже|максимум|бюджет|в пределах)\s*(\d[\d\s]{2,6})|"
                      r"(\d[\d\s]{0,6})\s*(?:сом|с\b|kgs)", re.I)
+_HOST_ACT = re.compile(r"закры\w*\s+(?:\w+\s+)?(?:дат|дн|ноч|календар|квартир|на ремонт)|заблок|со звонка|по звонку|"
+                       r"позвонил|звонил|записать гост|бронь вручную|отметить (?:заезд|итог|что гость)|пометить заезд|"
+                       r"ответить на (?:\w+\s+)?отзыв|вернуть (?:гостю )?залог|(?:выключ|отключ)\w* (?:бот|ии|lala|лал)", re.I)
 _EXPENSIVE = re.compile(r"дорог|дешевле|подешевле|бюджетн|недорог", re.I)
 _URGENT = re.compile(r"срочно|сейчас|сегодня|прямо щас|щас|на ночь сегодня|горит", re.I)
 
@@ -599,13 +679,142 @@ def _help_text(db: Session, user: User, listing: Listing | None) -> str:
                 "• последить за занятыми датами — «сообщи, если освободится»\n"
                 "• подобрать похожее жильё, если здесь занято")
     if db.scalar(select(Property.id).where(Property.owner_id == user.id).limit(1)):
-        return ("Для хозяина: «что у меня сегодня?» — заявки, заезды и брони без итога. "
-                "Для поездок: «найди квартиру в центре на 2 ночи», «где моя бронь?».")
+        return ("Для хозяина я умею:\n• «что у меня сегодня?» — всё, что требует внимания\n"
+                "• «какие заявки ждут ответа?» — со ссылками, чтобы ответить за 30 минут\n"
+                "• «когда придут деньги?» — что держит lalafo, что пришло, кто не оплатил\n"
+                "• «кто заезжает завтра?» — заезды, выезды, кто живёт сейчас\n"
+                "• «как закрыть даты?», «как записать гостя со звонка?» — путь по кнопкам\n"
+                "Ещё я отвечаю гостям в чатах за вас и пишу сам о каждой заявке и оплате.")
     return ("Вот что я умею:\n• найти свободное — «квартира в центре с 20 по 22, до 3000»\n"
             "• показать ваши брони и что с ними — «где моя бронь?»\n"
             "• объяснить оплату, залог и отмену\n"
             "• следить за датами и написать, если освободятся или их займут\n"
             "Хозяевам: сводка «что у меня сегодня?» — заявки, заезды, брони без итога — и подсказки по каждому событию.")
+
+
+def _is_host(db: Session, user: User) -> bool:
+    return bool(db.scalar(select(Property.id).where(Property.owner_id == user.id).limit(1)))
+
+
+HOST_INTENTS = ("host_today", "host_requests", "host_money", "host_guests", "host_howto")
+
+
+def _bk(b: dict) -> str:
+    return f"• {b['guest'] or 'Гость'} — {b['name']}, {b['when']} #/host/bookings/{b['booking_id']}"
+
+
+def _howto(q: str) -> str:
+    """«Как сделать в кабинете» — точный путь по кнопкам, без общих слов."""
+    steps = [
+        (r"подтверд|принят|принять|одобр", "Подтвердить заявку: «Кабинет хозяина» → «Бронирования» → заявка → «Подтвердить». "
+         "На ответ 30 минут — потом заявка снимется сама и даты освободятся. Я напишу, как только придёт новая."),
+        (r"отклон|отказ", "Отклонить: «Кабинет хозяина» → «Бронирования» → заявка → «Отклонить». Гость сразу получит "
+         "уведомление, а я предложу ему другое жильё на те же даты."),
+        (r"звон|по телефону|записать|позвонил", "Бронь со звонка: в меню кабинета слева — «+ Бронь со звонка». Выберите "
+         "даты, впишите имя и телефон — ночи закроются в календаре, и на lalafo их никто не займёт."),
+        (r"закры|заблок|ремонт|не сдава", "Закрыть даты: «Кабинет хозяина» → «Календарь» → нажмите первую и последнюю ночь → "
+         "«Закрыть даты». Гости увидят эти ночи занятыми."),
+        (r"скидк", "Скидки: «Мои объекты» → «Цены и настройки» → «Скидка от 7 ночей» и «от 28 ночей». Гость видит скидку "
+         "сразу в сумме."),
+        (r"цен|стоимост", "Цена: «Мои объекты» → «Цены и настройки» — базовая цена и цена выходных. Цена на отдельные даты — "
+         "«Календарь» → выделите ночи → «Изменить цену». Подтверждённые брони сохраняют старую цену."),
+        (r"не приех|не заех|не приш|заселил|пометить|отметить|итог", "После заезда откройте бронь и нажмите «Гость заселился» — "
+         "или «Гость не приехал». Если гость не приехал, деньги останутся вам, а у гостя будет 3 дня, чтобы оспорить. "
+         "Отметка нужна, чтобы календарь был честным."),
+        (r"отзыв", "Ответить на отзыв: «Кабинет хозяина» → «Отзывы» → «Ответить». Ответ видят все будущие гости."),
+        (r"отмен", "Отменить бронь: откройте её → «Отменить бронь». Гостю вернутся все деньги, а отмена будет видна в "
+         "объявлении («Хозяин отменил броней за год») — поэтому лучше заранее закрывать даты."),
+        (r"залог", "Залог: после выезда откройте бронь и нажмите «Вернуть залог». Если есть ущерб — напишите гостю в чат "
+         "до возврата."),
+        (r"бот|сам отвеч|отвечать сам|lala в чате|ии в чате", "В «Чаты» откройте разговор и выключите переключатель "
+         "«Lala AI» — тогда отвечаете только вы. Если гость нажмёт «Позвать хозяина», Lala замолчит сама."),
+        (r"время заезд|время выезд", "Время заезда и выезда: «Мои объекты» → «Цены и настройки» → время заезда и выезда."),
+        (r"квартир|объект|добав|сдать", "Новый объект: кнопка «+ Сдать жильё» вверху. В прототипе объекты демо, а в "
+         "lalafo это была бы обычная подача объявления с галочкой «Посуточно»."),
+    ]
+    for pattern, reply in steps:
+        if re.search(pattern, q):
+            return reply
+    return ("В кабинете хозяина: «Бронирования» — ответить на заявки и отметить заезд; «Календарь» — закрыть даты и "
+            "поменять цену; «+ Бронь со звонка» — записать гостя по телефону; «Отзывы» — ответить гостям. "
+            "Спросите конкретно, например: «как закрыть даты?»")
+
+
+def host_answer(db: Session, user: User, intent: str, text: str, now: datetime) -> str:
+    """Ответы хозяину: из его реальных броней, денег и чатов — без выдумок."""
+    q = text.lower()
+    if intent == "host_howto":
+        return _howto(q)
+    s = tool_host_summary(db, user, now, {})
+    if "error" in s:
+        return ("Это для хозяев, а у вас пока нет объектов. Сдаёте жильё? Нажмите «+ Сдать жильё» вверху — "
+                "и я буду следить за заявками, оплатами и заездами за вас.")
+    pend, unpaid, chats = s["pending_requests"], s["unpaid"], s["chats_waiting"]
+    if intent == "host_requests":
+        if not pend:
+            return ("Новых заявок нет — все отвечены. Как только придёт заявка, я напишу сразу: на ответ у вас "
+                    "30 минут, потом даты освободятся.")
+        return (f"⏳ Ждут ответа ({len(pend)}) — ответьте за 30 минут, иначе заявка снимется сама:\n"
+                + "\n".join(_bk(b) for b in pend[:5])
+                + "\nОткройте заявку → «Подтвердить» или «Отклонить».")
+    if intent == "host_money":
+        if re.search(r"запрос|как получ|предоплат|взять|не плат|не оплат|не заплат", q) and not unpaid:
+            return ("Оплата: после подтверждения откройте бронь → «Запросить оплату». Гость платит через lalafo "
+                    "(QR, MBANK, О!Деньги, VISA), деньги держит lalafo и переводит вам через 24 часа после заезда. "
+                    "Сейчас все подтверждённые брони оплачены или оплата уже запрошена.")
+        out = []
+        if s["earned_this_month"]:
+            out.append(f"💰 Пришло в этом месяце: {fmt_money(s['earned_this_month'])}.")
+        if s["money_held"]:
+            total = sum(x["amount"] for x in s["money_held"])
+            out.append(f"🛡 У lalafo (безопасная сделка) — {fmt_money(total)}, придут после заезда гостей:")
+            out += [f"• {x['name']}: {fmt_money(x['amount'])}, до {fmt_date(to_local(x['until']).date())} "
+                    f"#/host/bookings/{x['booking_id']}" for x in s["money_held"][:4]]
+        if s["money_frozen"]:
+            out.append(f"❄️ Заморожено спором ({len(s['money_frozen'])}): ответьте гостю в чате — так спор решится быстрее.")
+            out += [f"• {x['name']}: {fmt_money(x['amount'])} #/host/bookings/{x['booking_id']}" for x in s["money_frozen"][:3]]
+        if unpaid:
+            out.append(f"💳 Подтверждены, но не оплачены ({len(unpaid)}) — нажмите в брони «Запросить оплату»:")
+            out += [_bk(b) for b in unpaid[:4]]
+        if not out:
+            return ("Денег в пути пока нет. Когда гость оплатит бронь, lalafo подержит деньги и переведёт вам через "
+                    "24 часа после его заезда — или раньше, если гость подтвердит, что всё в порядке.")
+        return "\n".join(out)
+    if intent == "host_guests":
+        out = []
+        for key, title in (("checkins_today", "🔑 Заезжают сегодня"), ("checkouts_today", "🚪 Выезжают сегодня"),
+                           ("checkins_tomorrow", "📅 Заезжают завтра"), ("living_now", "🏠 Живут сейчас")):
+            if s[key]:
+                out.append(f"{title} ({len(s[key])}):")
+                out += [_bk(b) for b in s[key][:4]]
+        if not out:
+            return "Сегодня и завтра заездов и выездов нет, сейчас никто не живёт. Свободные ночи видно в «Календаре»."
+        return "\n".join(out) + "\nТелефон гостя — в брони."
+    # host_today: всё, что требует внимания, по важности.
+    out = []
+    if pend:
+        out.append(f"⏳ Ждут вашего ответа ({len(pend)}) — ответьте за 30 минут:")
+        out += [_bk(b) for b in pend[:3]]
+    if chats:
+        out.append(f"💬 Гости зовут вас в чат ({len(chats)}): " + ", ".join(f"«{c['name']}» #/chat/{c['chat_id']}"
+                                                                         for c in chats[:3]))
+    if unpaid:
+        out.append(f"💳 Подтверждены, но не оплачены ({len(unpaid)}) — нажмите в брони «Запросить оплату»:")
+        out += [_bk(b) for b in unpaid[:3]]
+    if s["needs_outcome"]:
+        out.append(f"📝 Заезд прошёл — отметьте «Гость заселился» или «Не приехал» ({len(s['needs_outcome'])}):")
+        out += [_bk(b) for b in s["needs_outcome"][:3]]
+    if s["checkins_today"]:
+        out.append(f"🔑 Заезды сегодня ({len(s['checkins_today'])}):")
+        out += [_bk(b) for b in s["checkins_today"][:3]]
+    if s["checkouts_today"]:
+        out.append(f"🚪 Выезды сегодня ({len(s['checkouts_today'])}) — не забудьте вернуть залог.")
+    if s["money_held"]:
+        out.append(f"🛡 У lalafo ждут перевода вам: {fmt_money(sum(x['amount'] for x in s['money_held']))}.")
+    if not out:
+        tail = f" Завтра заезжают: {len(s['checkins_tomorrow'])}." if s["checkins_tomorrow"] else ""
+        return "Сегодня всё спокойно: новых заявок, неоплаченных броней и заездов нет." + tail
+    return "\n".join(out)
 
 
 def understand(text: str, listing: Listing | None, now: datetime) -> dict:
@@ -627,6 +836,10 @@ def understand(text: str, listing: Listing | None, now: datetime) -> dict:
         return ent
     if _MATH.search(q) and not parsed.found:
         ent["intent"] = "offtopic"
+        return ent
+    # Действия в кабинете хозяина: «как закрыть даты», «гость позвонил» — это не календарь гостя.
+    if _HOST_ACT.search(q) and intent not in ("secrets", "offtopic"):
+        ent["intent"] = "host_howto"
         return ent
     if intent in ("other", "greet") and _gibberish(text):
         ent["intent"] = "gibberish"
@@ -754,23 +967,12 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
     if intent == "thanks":
         return random.choice(["Пожалуйста! Если даты, которые вы смотрели, займут или освободят — я напишу сам.",
                               "Рада помочь! Нужно что-то ещё — пишите.", "Всегда пожалуйста. Хорошей поездки!"])
-    if intent == "host_today":
-        if not db.scalar(select(Property.id).where(Property.owner_id == user.id).limit(1)):
-            return "Это сводка для хозяев. Если вы сдаёте жильё — добавьте объект в «Кабинет хозяина»."
-        s = tool_host_summary(db, user, now, {})
-        out = []
-        if s["pending_requests"]:
-            out.append(f"⏳ Ждут вашего ответа ({len(s['pending_requests'])}) — ответьте за 30 минут, иначе даты освободятся:")
-            out += [f"• {b['guest'] or 'Гость'} — {b['name']}, {b['when']} #/host/bookings/{b['booking_id']}"
-                    for b in s["pending_requests"][:3]]
-        if s["checkins_today"]:
-            out.append(f"🔑 Заезды сегодня ({len(s['checkins_today'])}):")
-            out += [f"• {b['guest'] or 'Гость'} — {b['name']}, {b['when']}" for b in s["checkins_today"][:3]]
-        if s["needs_outcome"]:
-            out.append(f"📝 Отметьте итог прошедших броней ({len(s['needs_outcome'])}) — так календарь не врёт.")
-        if not out:
-            return "Сегодня всё спокойно: новых заявок и заездов нет. Загляните в «Кабинет хозяина» → «Календарь»."
-        return "\n".join(out) + "\nВсё подробно — «Кабинет хозяина» → «Обзор»."
+    if intent in HOST_INTENTS:
+        if _is_host(db, user) or intent == "host_howto":
+            return host_answer(db, user, intent, text, now)
+        # Гость спросил «похоже на хозяйский» вопрос: «мои заказы», «сколько за месяц» — отвечаем как гостю.
+        intent = {"host_money": "payment", "host_today": "my_bookings", "host_requests": "my_bookings",
+                  "host_guests": "my_bookings"}[intent]
     if intent == "my_bookings":
         items = tool_my_bookings(db, user, now, {})["bookings"]
         if not items:
@@ -789,7 +991,7 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
     if intent == "human":
         where = f"Откройте объявление #/l/{listing.id} и" if listing else "Откройте нужное объявление (или свою бронь в «Мои брони») и"
         return (f"Позвать хозяина:\n1. {where} нажмите «Написать в чат».\n"
-                "2. В чате нажмите «Позвать хозяина» — бот замолчит, а хозяину придёт уведомление.\n"
+                "2. В чате нажмите «Позвать хозяина» — Lala в чате замолчит, а хозяину придёт уведомление.\n"
                 "3. Если бронь уже подтверждена, телефон хозяина есть в брони — можно позвонить.\n"
                 "Хозяин не отвечает, а вы уже оплатили? Деньги у lalafo — в брони нажмите «Проблема с жильём».")
     if intent == "watch":
