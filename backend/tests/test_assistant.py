@@ -117,7 +117,7 @@ def test_ai_failure_falls_back_to_basic(guest, monkeypatch):
         raise httpx.ConnectError("нет сети")
     monkeypatch.setattr(httpx, "post", boom)
     text = _ask(guest, "привет")
-    assert "Lala AI" in text
+    assert text in ai.GREETS  # базовый режим ответил сам, без нейросети
 
 
 def test_openai_compatible_provider(guest, monkeypatch):

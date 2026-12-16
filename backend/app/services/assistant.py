@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import random
 import re
 from datetime import date, datetime, timedelta
 
@@ -500,6 +501,27 @@ INTENT_RU = {"greet": "приветствие", "help": "что умеешь", "
 HELLO = ("Привет! Я Lala AI. Подберу свободное жильё на ваши даты, проверю объявление, расскажу правила, залог и "
          "условия отмены, покажу статус ваших броней и напишу сам, если даты освободятся или их займут. "
          "Например: «найди квартиру в центре с 20 по 22», «где моя бронь?».")
+GREETS = ["Привет! Чем помочь — подобрать жильё или проверить даты?",
+          "Здравствуйте! Скажите даты и район — подберу свободное. Или спросите про любое объявление.",
+          "Салам! Ищете, где остановиться? Напишите, например: «квартира в центре с 20 по 22»."]
+_SEARCH_WORDS = re.compile(r"найд|найт|ищ|подбер|подоб|подыщ|поищ|снять|квартир|жиль|жильё|коттедж|переноч|свободн")
+
+
+def _help_text(db: Session, user: User, listing: Listing | None) -> str:
+    """«Что умеешь» — по ситуации: в объявлении, у хозяина, у гостя."""
+    if listing is not None:
+        p = listing.property
+        return (f"Сейчас мы в «{p.name}». Могу:\n• проверить даты и посчитать сумму — «свободно ли с 20 по 22?»\n"
+                "• рассказать правила, залог, время заезда, условия отмены\n"
+                "• последить за занятыми датами — «сообщи, если освободится»\n"
+                "• подобрать похожее жильё, если здесь занято")
+    if db.scalar(select(Property.id).where(Property.owner_id == user.id).limit(1)):
+        return ("Для хозяина: «что у меня сегодня?» — заявки, заезды и брони без итога. "
+                "Для поездок: «найди квартиру в центре на 2 ночи», «где моя бронь?».")
+    return ("Вот что я умею:\n• найти свободное — «квартира в центре с 20 по 22, до 3000»\n"
+            "• показать ваши брони и что с ними — «где моя бронь?»\n"
+            "• объяснить оплату, залог и отмену\n"
+            "• следить за датами и написать, если освободятся или их займут")
 
 
 def understand(text: str, listing: Listing | None, now: datetime) -> dict:
@@ -514,6 +536,9 @@ def understand(text: str, listing: Listing | None, now: datetime) -> dict:
            "nights": parsed.nights or 1, "guests": int(guests_m.group(1)) if guests_m else 1,
            "max_price": int(re.sub(r"\s", "", price_m.group(1))) if price_m else None,
            "words": " ".join(re.findall(_DISTRICT_WORDS, q))}
+    # «Сможешь найти жильё?» — это просьба найти, а не вопрос о возможностях.
+    if intent in ("help", "other") and _SEARCH_WORDS.search(q) and not re.search(r"как\s", q):
+        ent["intent"] = "search"
     # Даты в вопросе важнее неуверенной модели: «а с 5 января?» — это про свободные даты.
     if parsed.found and intent in ("other", "greet", "thanks", "help"):
         ent["intent"] = "availability"
@@ -536,19 +561,22 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
     intent, parsed, nights, guests = ent["intent"], ent["parsed"], ent["nights"], ent["guests"]
     prop = listing.property if listing else None
 
-    if intent in ("greet", "help"):
-        return HELLO
+    if intent == "greet":
+        return random.choice(GREETS)
+    if intent == "help":
+        return _help_text(db, user, listing)
     if intent == "thanks":
-        return "Пожалуйста! Если даты, которые вы смотрели, займут или освободят — я напишу сам."
+        return random.choice(["Пожалуйста! Если даты, которые вы смотрели, займут или освободят — я напишу сам.",
+                              "Рада помочь! Нужно что-то ещё — пишите.", "Всегда пожалуйста. Хорошей поездки!"])
     if intent == "host_today":
         if not db.scalar(select(Property.id).where(Property.owner_id == user.id).limit(1)):
-            return "Это сводка для хозяев. Если вы сдаёте жильё — добавьте объект в «Управление арендой»."
+            return "Это сводка для хозяев. Если вы сдаёте жильё — добавьте объект в «Кабинет хозяина»."
         s = tool_host_summary(db, user, now, {})
         parts = [f"заявок ждут ответа: {len(s['pending_requests'])}", f"заездов сегодня: {len(s['checkins_today'])}"]
         if s["needs_outcome"]:
             parts.append(f"без отметки итога: {len(s['needs_outcome'])}")
         links = " ".join(f"#/booking/{x['booking_id']}" for x in s["pending_requests"][:2])
-        return ("Сводка: " + ", ".join(parts) + ". Подробно — «Управление арендой» → «Обзор». " + links).strip()
+        return ("Сводка: " + ", ".join(parts) + ". Подробно — «Кабинет хозяина» → «Обзор». " + links).strip()
     if intent == "my_bookings":
         items = tool_my_bookings(db, user, now, {})["bookings"]
         if not items:
@@ -559,8 +587,8 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
         return "Ваши брони:\n" + "\n".join(lines)
     if intent == "payment":
         return ("Платите только кнопкой «Оплатить» в брони: QR-код, MBANK, О!Деньги, карта VISA или при заселении — "
-                "как договоритесь с хозяином. Не переводите предоплату хозяину напрямую: тогда не работает защита и "
-                "возврат при отмене. Нужен чек для отчёта — напишите хозяину в чат. В прототипе оплата — симуляция.")
+                "как договоритесь с хозяином. Платёж привязан к брони: если хозяин отменит, вернём всё. Не переводите "
+                "предоплату хозяину напрямую — тогда защита и возврат не работают. Чек для отчёта — в брони.")
     if intent == "human":
         if listing:
             return ("Нажмите «Написать в чат» в объявлении, а в чате — «Позвать хозяина»: бот замолчит, а хозяину "
@@ -639,6 +667,9 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
 
 
 def answer(db: Session, user: User, text: str, listing: Listing | None, now: datetime) -> AssistantMessage:
+    prev = db.scalar(select(AssistantMessage.text).where(AssistantMessage.user_id == user.id,
+                                                         AssistantMessage.role == "assistant")
+                     .order_by(AssistantMessage.id.desc()).limit(1))
     add(db, user.id, "user", text)
     reply = ""
     if settings.ai_api_key:
@@ -652,6 +683,9 @@ def answer(db: Session, user: User, text: str, listing: Listing | None, now: dat
         ent = understand(text, listing, now)
         reply = basic_answer(db, user, text, listing, now, ent)
         meta = {"intent": INTENT_RU.get(ent["intent"], ent["intent"]), "confidence": ent["confidence"]}
+        if reply == prev and ent["intent"] in ("help", "other"):  # не повторяемся слово в слово — говорим, что поняли так же, и предлагаем уточнить
+            reply = ("Похоже, я понял вас так же, как в прошлый раз. Уточните, пожалуйста: даты, район или "
+                     "объявление — например, «квартира в Асанбае с 20 по 22» или «где моя бронь».")
     msg = add(db, user.id, "assistant", reply)  # ссылки #/l/<id> в тексте интерфейс превращает в кнопки
     msg.meta = meta or None
     return msg

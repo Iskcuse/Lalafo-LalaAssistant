@@ -43,7 +43,7 @@ function renderPanel() {
   if (!panel) return;
   const greeting = !state.messages.length ? bubble({ role: 'assistant', text: `Привет${session.user ? ', ' + session.user.name.split(' ')[0] : ''}! Я Lala AI. Подберу свободное жильё на ваши даты, проверю объявление, подскажу правила и статус брони. А если даты, которые вы смотрели, займут или освободят — напишу сам.` }) : '';
   panel.innerHTML = `
-    <div class="ai-head"><span class="ai-logo">${SPARK}</span><div><b>Lala AI</b><div class="small">${{ ai: 'ИИ-помощник · нейросеть + данные календаря', ml: 'ИИ-помощник · своя ML-модель, без ключа' }[state.mode] || 'Помощник · базовый режим'}</div></div>
+    <div class="ai-head"><span class="ai-logo">${SPARK}</span><div><b>Lala AI</b><div class="small">${'ИИ-помощник по аренде'}</div></div>
       <button class="ai-x" id="ai-close" aria-label="Закрыть">×</button></div>
     <div class="ai-body" id="ai-body">${greeting}${state.messages.map(bubble).join('')}${state.busy ? '<div class="ai-msg assistant typing"><span></span><span></span><span></span></div>' : ''}</div>
     ${session.user ? `<div class="ai-chips">${chips().map((c) => `<button class="ai-chip" data-q="${esc(c)}">${esc(c)}</button>`).join('')}</div>
