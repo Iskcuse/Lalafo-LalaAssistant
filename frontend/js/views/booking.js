@@ -119,6 +119,25 @@ export async function render(main, id) {
         render(main, id); void res;
       } catch (err) { toast(err.message); }
     }); });
+  } else if (b.payment_status !== 'PAID' && b.payment_status !== 'REFUNDED' && ['PENDING', 'CONFIRMED', 'CHECKED_IN'].includes(b.status)) {
+    // Кнопки «Оплатить» пока нет: объясняем почему и что делать, а не оставляем гостя гадать.
+    const waitText = b.status === 'PENDING'
+      ? 'Сначала хозяин подтвердит заявку — потом пришлёт запрос на оплату, и здесь появится кнопка «Оплатить».'
+      : 'Хозяин ещё не прислал запрос на оплату. Как только пришлёт — здесь появится кнопка «Оплатить», и Lala AI сразу напишет вам.';
+    $('#pay').innerHTML = `<div class="pay-card"><div class="row between"><b>Оплата</b><span class="tag">ждём хозяина</span></div>
+      <p class="small muted" style="margin:6px 0 10px">${waitText} Переводить деньги хозяину напрямую не нужно.</p>
+      ${b.status === 'PENDING' ? '' : '<button class="btn ghost small" id="ask-pay">Попросить запрос на оплату в чате</button>'}</div>`;
+    const ask = $('#ask-pay');
+    if (ask) ask.onclick = () => busy(ask, async () => {
+      try {
+        const c = await api.post(`/api/listings/${b.listing_id}/conversation`);
+        // Зовём хозяина (ему придёт уведомление), потом пишем просьбу — Lala в этом чате уже не перебивает.
+        await api.post(`/api/conversations/${c.id}/call-host`).catch(() => {});
+        await api.post(`/api/conversations/${c.id}/messages`, { text: `Здравствуйте! Пришлите, пожалуйста, запрос на оплату по брони ${b.code} — хочу оплатить через lalafo.` });
+        toast('Попросили хозяина прислать запрос на оплату');
+        location.hash = `#/chat/${c.id}`;
+      } catch (err) { toast(err.message); }
+    });
   }
 
   if (mods.length) {

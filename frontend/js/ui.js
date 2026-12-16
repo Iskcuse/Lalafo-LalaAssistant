@@ -131,7 +131,7 @@ export function safeDealHtml(b, side) {
   const paid = ['HELD', 'FROZEN', 'RELEASED'].includes(st);
   const steps = `<ol class="deal-steps">${step(1, 'Гость оплатил в брони', !paid, paid)}${step(2, 'Деньги у lalafo', st === 'HELD' || st === 'FROZEN', st === 'RELEASED')}${step(3, 'Заезд и 24 часа на проверку', st === 'HELD' && b.status === 'CHECKED_IN', st === 'RELEASED')}${step(4, 'Деньги у хозяина', false, st === 'RELEASED')}</ol>`;
   const text = {
-    NONE: side === 'guest' ? 'Платите только кнопкой «Оплатить» здесь. Деньги будут у lalafo, а хозяин получит их после вашего заезда.' : 'Гость заплатит через lalafo — деньги придут вам после его заезда.',
+    NONE: side === 'guest' ? 'Платите только кнопкой «Оплатить» в этой брони — она появится, когда хозяин пришлёт запрос на оплату. Деньги будут у lalafo, а хозяин получит их после вашего заезда.' : 'Гость заплатит через lalafo — деньги придут вам после его заезда.',
     HELD: side === 'guest' ? `Деньги (${money(p.amount)}) у lalafo, хозяин их ещё не получил. Если жильё не такое, как обещано, или вас не пустили — сообщите до ${when(p.until)}, и мы вернём деньги.` : `${money(p.amount)} у lalafo. Придут вам ${when(p.until)}, если гость не сообщит о проблеме, — или раньше, когда гость подтвердит заселение.`,
     FROZEN: `Гость сообщил о проблеме: «${esc(b.dispute || '')}». ${money(p.amount)} остаются у lalafo, пока поддержка не разберётся.`,
     RELEASED: side === 'guest' ? `Сделка завершена: ${money(p.amount)} переведены хозяину.` : `${money(p.amount)} переведены вам.`,
