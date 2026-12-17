@@ -126,10 +126,18 @@ def host_message(db: Session, conv: Conversation, host: User, text: str) -> Mess
 
 # На что Lala отвечает в чате за хозяина. Остальное (поиск другого жилья, личные вопросы) — не её дело в чужом чате.
 CHAT_INTENTS = {"availability", "price", "rules", "times", "address", "deposit", "cancel", "discount", "listing_info",
-                "how_calendar", "payment", "watch"}
+                "how_calendar", "payment", "watch", "amenities", "wifi", "parking", "pets", "kids", "hourly",
+                "long_stay", "cleaning", "documents", "transfer", "receipt", "refund", "safety", "language", "geo"}
 
 
 def bot_reply(db: Session, conv: Conversation, text: str, now: datetime) -> str:
+    """Ответ Lala AI в чате объявления — на языке гостя: русском, английском или кыргызском."""
+    from . import i18n, lang
+    text = lang.fix_layout(text)
+    return i18n.translate(_bot_reply_ru(db, conv, lang.to_russian(text), now), i18n.detect(text))
+
+
+def _bot_reply_ru(db: Session, conv: Conversation, text: str, now: datetime) -> str:
     """Ответ Lala AI в чате объявления: намерение — своя ML-модель, факты — календарь и данные объекта."""
     from ..models import Listing
     from . import assistant as ai
@@ -142,6 +150,8 @@ def bot_reply(db: Session, conv: Conversation, text: str, now: datetime) -> str:
     intent = ent["intent"]
     if intent == "search" and ent["parsed"].found:
         intent = ent["intent"] = "availability"
+    if intent in ("secrets",):
+        return ai.secret_reply(text)
     if intent in ("greet", "thanks"):
         return ("Здравствуйте! Я Lala AI, отвечаю за хозяина на типовые вопросы: свободные даты, цена, адрес, "
                 "заезд, правила. Спросите, например: «свободно ли с 20 по 22?»" if intent == "greet" else

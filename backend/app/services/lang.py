@@ -16,7 +16,7 @@ EN = [
     (r"what can you do|how can you help|\bhelp\b", "что ты умеешь"),
     (r"how much|price|cost|per night", "сколько стоит за ночь"),
     (r"is it (?:free|available)|available|vacant|free on", "свободно ли"),
-    (r"\bfind\b|looking for|search|\brent\b|need (?:a )?(?:flat|apartment|place)", "найди квартиру"),
+    (r"\bfind\b|looking for|search|\brent\b(?! out)|need (?:a )?(?:flat|apartment|place)", "найди квартиру"),
     (r"apartment|flat|\bplace\b|\broom\b", "квартира"),
     (r"in the (?:center|centre)|downtown|city cent(?:er|re)", "в центре"),
     (r"tonight|\btoday\b", "сегодня"),
@@ -29,17 +29,50 @@ EN = [
     (r"house rules|rules|smok\w*|pets?", "правила"),
     (r"address|where is it|location", "адрес"),
     (r"deposit", "залог"),
-    (r"cancel\w*|refund", "отмена бронирования"),
+    (r"cancel\w*", "отмена бронирования"),
     (r"discount", "скидка"),
     (r"\bpay\b|payment|card", "как оплатить"),
     (r"my bookings?|my reservations?", "мои брони"),
     (r"(?:talk to|call|contact) (?:the )?(?:host|owner)|real person|human", "позови хозяина"),
     (r"how (?:do i|to) get to|how far|directions? to", "как доехать до"),
-    (r"airport", "аэропорт"),
+    (r"airport|manas", "аэропорт"),
+    (r"cholpon[\s-]?ata", "чолпон-ата"), (r"issyk[\s-]?kul|ysyk[\s-]?kol", "иссык-куль"), (r"karakol", "каракол"),
+    (r"bosteri", "бостери"), (r"balykchy", "балыкчы"), (r"tokmok", "токмок"), (r"naryn", "нарын"),
+    (r"son[\s-]?kul", "сон-куль"), (r"\bosh bazaar|osh market", "ошский базар"), (r"\bosh\b", "ош"),
+    (r"ala[\s-]?archa", "ала-арча"), (r"ala[\s-]?too square", "площадь ала-тоо"), (r"dordoi", "дордой базар"),
+    (r"asanbay|asanbai", "асанбай"), (r"bishkek", "бишкек"), (r"talas", "талас"), (r"jalal[\s-]?abad", "джалал-абад"),
+    (r"(?:what'?s|what is) (?:near|nearby|around)|nearby", "что рядом"),
     (r"lake", "озеро"),
     (r"who are you|are you (?:a )?(?:bot|ai)", "кто ты"),
+    (r"wi-?fi|internet", "есть вайфай"), (r"parking|park (?:my|the) car", "есть парковка"),
+    (r"\bpets?\b|\bdogs?\b|\bcats?\b", "можно с собакой"), (r"\bkids?\b|children|\bbaby\b|\bchild\b", "можно с детьми"),
+    (r"passport|documents?|\bid\b", "нужен паспорт"), (r"receipt|invoice", "нужен чек"),
+    (r"refund|money back", "когда вернут деньги"), (r"reviews?", "отзывы"),
+    (r"sign (?:up|in)|log ?in|register|account|forgot (?:my )?password", "как войти"),
+    (r"list my|rent out|become a host|be a host", "хочу сдавать квартиру"),
+    (r"support|customer service|operator", "служба поддержки"), (r"hourly|few hours|for hours", "почасово"),
+    (r"\bmonth\b|monthly|long[\s-]term", "на месяц"), (r"scam|is it safe|can i trust|fraud", "это не мошенники"),
+    (r"transfer|pick (?:me )?up|meet me", "трансфер из аэропорта"),
+    (r"cleaning|towels?|bed linen|sheets", "уборка и белье"),
+    (r"amenities|facilities|what'?s in the", "какие удобства"),
+    (r"english|kyrgyz|language", "какие языки ты понимаешь"),
+    (r"^(?:no+|nope|nah|not now|no thanks?|its not\b.*|not that)\W*$", "нет не надо"),
+    (r"stupid|useless|why would you", "ты глупый"),
 ]
 KY = [
+    (r"(\d+)\s*-?\s*(?:ге|га|го|гө|ке|ка|ко|кө)\s+чейин", r"до \1"),
+    (r"(\d+)\s*-?\s*(?:дан|ден|тан|тен|дон|дөн|тон|төн)\s+(\d+)\s*-?\s*(?:ге|га|го|гө|ке|ка|ко|кө)\b", r"с \1 по \2"),
+    (r"борбор\w*", "в центре"),
+    (r"менде эмне бар|мага эмне бар", "что у меня"),
+    (r"менин брон\w*", "мои брони"),
+    (r"акча качан келет|акчам качан", "когда придут деньги"),
+    (r"арзандат\w*", "скидка"),
+    (r"күрөө|куроо", "залог"),
+    (r"дем алыш\w*", "на выходные"),
+    (r"келүү|кирүү убакт\w*", "заезд"),
+    (r"чыгуу", "выезд"),
+    (r"(?:sen|сен) ким(?:сиң|сиз)?|сиз кимсиз", "кто ты"),
+    (r"түшүнбөй жатам|тушунбойм|түшүнбөйм", "не понимаю"),
     (r"саламатсызбы|салам\b|кандайсыз", "здравствуйте"),
     (r"рахмат|ыракмат", "спасибо"),
     (r"канча турат|канча сом|баасы канча|канча болот", "сколько стоит"),
@@ -58,12 +91,31 @@ KY = [
     (r"кантип бар", "как доехать до"),
     (r"менин брон", "мои брони"),
 ]
+_EN_MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec"
+_RU_MONTH = {"jan": "января", "feb": "февраля", "mar": "марта", "apr": "апреля", "may": "мая", "jun": "июня",
+             "jul": "июля", "aug": "августа", "sep": "сентября", "oct": "октября", "nov": "ноября", "dec": "декабря"}
 _EN_WORDS = re.compile(r"\b(?:the|is|are|how|what|where|can|you|need|for|please|night|price)\b", re.I)
 
 
 def is_english(text: str) -> bool:
     latin = len(re.findall(r"[a-zA-Z]", text))
     return latin > 3 and latin > len(re.findall(r"[а-яА-ЯёЁөүңӨҮҢ]", text)) and bool(_EN_WORDS.search(text))
+
+
+_QWERTY = "qwertyuiop[]asdfghjkl;'zxcvbnm,.`"
+_YCUKEN = "йцукенгшщзхъфывапролджэячсмитьбюё"
+_LAYOUT = str.maketrans(_QWERTY + _QWERTY.upper(), _YCUKEN + _YCUKEN.upper())
+_RU_COMMON = re.compile(r"(?<![а-яё])(?:что|ты|как|где|есть|привет|умеешь|свободно|найди|квартир\w*|сколько|стоит|"
+                        r"можно|бронь|хозяин\w*|когда|мне|на|в|с|по|до|цена|снять|сутки|ночь|оплат\w*)(?![а-яё])")
+
+
+def fix_layout(text: str) -> str:
+    """«Xnj ns evttim?» — набрано русским текстом в английской раскладке. Переводим, если выходят русские слова."""
+    if re.search(r"[а-яА-ЯёЁ]", text) or not re.search(r"[a-zA-Z]", text):
+        return text
+    ru = text.translate(_LAYOUT)
+    words = len(re.findall(r"[а-яё]+", ru.lower()))
+    return ru if words and len(_RU_COMMON.findall(ru.lower())) * 2 >= words else text
 
 
 def to_russian(text: str) -> str:
@@ -77,15 +129,29 @@ def to_russian(text: str) -> str:
         return text
     if is_english(text):
         # Английский вопрос целиком заменяем русским смыслом: модель не знает английских слов.
-        keep = " ".join(re.findall(r"\d+(?:[./]\d+)?", q))
-        return " ".join(dict.fromkeys(extra)) + (" " + keep if keep else "")
+        # Даты и бюджет — так, чтобы их понял разборщик: «from 20 to 22» → «с 20 по 22», «up to 3000» → «до 3000».
+        keep = []
+        for m in re.finditer(r"from (\d{1,2}) (?:to|till|until) (\d{1,2})|(\d{1,2})\s*[-–]\s*(\d{1,2})(?!\d)|"
+                             r"(?:up to|under|below|max(?:imum)?|budget|less than|cheaper than|for) (\d[\d,]{2,})"
+                             r"(?:\s*soms?)?|(\d[\d,]{2,})\s*soms?|(" + _EN_MONTHS + r")\w*|(\d+)", q):
+            a, b, c, d, budget, budget2, month, num = m.groups()
+            if a:
+                keep.append(f"с {a} по {b}")
+            elif c:
+                keep.append(f"с {c} по {d}")
+            elif budget or budget2:
+                keep.append("до " + (budget or budget2).replace(",", ""))
+            elif month:
+                keep.append(_RU_MONTH[month[:3]])
+            elif num:
+                keep.append(num)
+        return " ".join(dict.fromkeys(extra)) + (" " + " ".join(keep) if keep else "")
     # Кыргызский (и смесь с русским) — переводим обороты прямо в тексте, русские слова остаются.
     for pattern, ru in KY + EN:
         q = re.sub(pattern, ru, q)
     return q
 
 
-EN_NOTE = "(I understood your question. Answers are in Russian for now — prices and dates are below.)\n"
 
 
 _OTHER_SCRIPT = re.compile(r"[\u0600-\u06ff\u0590-\u05ff\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af\u0e00-\u0e7f"

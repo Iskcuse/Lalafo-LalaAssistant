@@ -29,7 +29,13 @@ RU = {"greet": "приветствие", "help": "что умеешь", "thanks"
       "host_today": "сводка хозяина", "host_requests": "заявки хозяина", "host_money": "деньги хозяина",
       "host_guests": "гости хозяина", "host_howto": "как сделать в кабинете",
       "problem": "проблема с жильём", "change_booking": "перенос и продление",
-      "ack": "согласие, «ок»"}
+      "ack": "согласие, «ок»",
+      "decline": "нет, не надо", "amenities": "удобства", "wifi": "Wi‑Fi и интернет", "parking": "парковка",
+      "pets": "с животными", "kids": "с детьми", "documents": "документы", "receipt": "чек и документы об оплате",
+      "refund": "возврат денег", "review": "отзывы", "account": "вход и аккаунт", "become_host": "хочу сдавать",
+      "support": "поддержка", "hourly": "почасово и днём", "long_stay": "на месяц и дольше",
+      "safety": "безопасность и доверие", "transfer": "трансфер", "cleaning": "уборка и бельё",
+      "language": "языки"}
 
 
 def split() -> tuple[list, list]:

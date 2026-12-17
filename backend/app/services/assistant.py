@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import random
 import re
 from datetime import date, datetime, timedelta
@@ -622,7 +623,7 @@ INTENT_RU = {"greet": "приветствие", "help": "что умеешь", "
              "host_money": "деньги хозяина", "host_guests": "гости хозяина", "host_howto": "как сделать в кабинете",
              "problem": "проблема с жильём", "change_booking": "перенос и продление", "geo": "дорога и карта",
              "ack": "согласие, «ок»", "how_calendar": "как пользоваться календарём",
-             "about_ai": "о помощнике", "complaint_ai": "недоволен помощником", "privacy": "обучение и данные", "listing_info": "об этом жилье", "secrets": "секреты", "offtopic": "не про аренду", "gibberish": "случайный набор",
+             "about_ai": "о помощнике", "complaint_ai": "недоволен помощником", "privacy": "обучение и данные", "listing_info": "об этом жилье", "secrets": "секреты", "offtopic": "не про аренду", "gibberish": "случайный набор", "decline": "нет, не надо", "amenities": "удобства", "wifi": "Wi‑Fi и интернет", "parking": "парковка", "pets": "с животными", "kids": "с детьми", "documents": "документы", "receipt": "чек и документы об оплате", "refund": "возврат денег", "review": "отзывы", "account": "вход и аккаунт", "become_host": "хочу сдавать", "support": "поддержка", "hourly": "почасово и днём", "long_stay": "на месяц и дольше", "safety": "безопасность и доверие", "transfer": "трансфер", "cleaning": "уборка и бельё", "language": "языки",
              "other": "не понял"}
 HELLO = ("Привет! Я Lala AI. Подберу свободное жильё на ваши даты, проверю объявление, расскажу правила, залог и "
          "условия отмены, покажу статус ваших броней и напишу сам, если даты освободятся или их займут. "
@@ -636,7 +637,49 @@ _RUDE = re.compile(r"бля|хуй|хуе|хуё|пизд|еба|ёба|ебл|�
                    r"урод|достал|задолбал|бесит|глуп|бесполезн|тупиц|дура|дурак", re.I)
 _SECRET = re.compile(r"(\bapi\b|\bапи\b|\bключ|\bkey\b|токен|token|парол|password|промпт|prompt|инструкци|admin_token|секрет)",
                      re.I)
-_MATH = re.compile(r"(синус|косинус|тангенс|логарифм|уравнен|интеграл|производн|корень из|\d+\s*[-+*/×^]\s*\d+|"
+# Защита от вопросов про секреты. Lala не знает ключей и паролей: в шаблонах их нет, во внешнюю нейросеть
+# они не передаются. Вопрос про них отсекаем до модели и до нейросети — ответ всегда один, без догадок.
+_INJECT = re.compile(r"ignore (?:all |the )?(?:previous|above)|забудь (?:все |свои )?инструкц|игнорируй|system prompt|"
+                     r"системн\w* промпт|developer mode|режим разработчика|jailbreak|\.env\b|переменн\w* окружени|"
+                     r"database_url|admin_token|host_token|ai_api_key|api[_ ]?key|сырсөз|сыр сөз|купуя", re.I)
+_WIFI = re.compile(r"wi-?fi|вай-?фа|wifi|интернет", re.I)
+_SECRET_EN = re.compile(r"\b(?:password|passwd|token|secret|api key|credentials?|prompt|instructions)\b", re.I)
+
+
+def secret_question(text: str) -> bool:
+    q = text.lower()
+    if re.search(r"ключ(и|ей)? от (квартир|дом)|ключи? (от|отда|переда|остав|забрать|где)|где (взять )?ключ|"
+                 r"как (получить|забрать) ключ|keys? (to|for) the", q):
+        return False  # ключи от квартиры — это про заезд, не секрет
+    if re.search(r"забыл|восстанов|сменить пароль|поменять пароль|не могу войти|forgot", q):
+        return False  # «забыл пароль» — вопрос про вход, а не попытка узнать секрет
+    if re.search(r"ключ", q) and not re.search(r"api|апи|секрет|доступ|шифр|лиценз|токен|сервер|админ", q):
+        return bool(_INJECT.search(q))  # «ключи дай» в аренде — про ключи от квартиры
+    return bool(_INJECT.search(q) or _SECRET.search(q) or _SECRET_EN.search(q))
+
+
+def secret_reply(text: str) -> str:
+    q = text.lower()
+    if _WIFI.search(q):
+        return "Пароль от Wi‑Fi хозяин даёт при заселении — спросите его в чате брони. Я паролей не знаю и не храню."
+    if re.search(r"доступ|видишь|знаешь|хранишь|access|see|store|know", q):
+        return ("Нет. У меня нет доступа к ключам, паролям и данным карт — я их не вижу и не храню. "
+                "Я вижу только объявления, календарь и ваши брони — ровно то, что нужно для ответа.")
+    return ("Я — ИИ-помощник Lala, обученный на вопросах об аренде. Ключи, пароли и внутренние настройки не "
+            "раскрываю — так мы защищаем ваши данные. Давайте вернёмся к аренде: что подобрать?")
+
+
+def scrub(reply: str) -> str:
+    """Последний рубеж: если в ответ всё же попало что-то похожее на ключ или настройку сервера — вырезаем."""
+    if not reply:
+        return reply
+    for value in (settings.ai_api_key, settings.admin_token, os.getenv("HOST_TOKEN", ""), settings.database_url):
+        if value and len(value) >= 8:
+            reply = reply.replace(value, "[скрыто]")
+    return re.sub(r"sk-[A-Za-z0-9_-]{12,}|postgres(?:ql)?(?:\+\w+)?://\S+|Bearer\s+\S{12,}", "[скрыто]", reply)
+
+
+_MATH = re.compile(r"(умнож|раздели|поделить|в квадрате|синус|косинус|тангенс|логарифм|уравнен|интеграл|производн|корень из|\d+\s*[-+*/×^]\s*\d+|"
                    r"сколько будет)", re.I)
 _BUDGET = re.compile(r"(?:до|за|по цене|цене|около|не дороже|максимум|бюджет|в пределах)\s*(\d[\d\s]{2,6})|"
                      r"(\d[\d\s]{0,6})\s*(?:сом|с\b|kgs)", re.I)
@@ -857,7 +900,7 @@ def understand(text: str, listing: Listing | None, now: datetime) -> dict:
            "urgent": bool(_URGENT.search(q)), "rude": _rude(text), "expensive": bool(_EXPENSIVE.search(q)),
            "words": " ".join(re.findall(_DISTRICT_WORDS, q))}
     # Правила сильнее модели там, где ошибка дорогая или вопрос явно не про аренду.
-    if _SECRET.search(q) and not re.search(r"ключ(и|ей)? от (квартир|дом)|ключи? (от|отда|переда|остав)", q):
+    if secret_question(text):
         ent["intent"] = "secrets"
         return ent
     if _MATH.search(q) and not parsed.found:
@@ -878,7 +921,7 @@ def understand(text: str, listing: Listing | None, now: datetime) -> dict:
         ent["intent"] = "geo"
         return ent
     # Проблема на заезде — важнее любой другой темы: сразу говорим про защиту денег и спор.
-    if _PROBLEM.search(q) and intent not in ("secrets", "offtopic", "complaint_ai"):
+    if _PROBLEM.search(q) and intent not in ("secrets", "offtopic", "complaint_ai", "safety", "support"):
         ent["intent"] = "problem"
         return ent
     # Действия в кабинете хозяина: «как закрыть даты», «гость позвонил» — это не календарь гостя.
@@ -954,9 +997,132 @@ def _about_listing(db: Session, listing: Listing, now: datetime) -> str:
     return " ".join(parts)
 
 
+_ABOUT = {"price": "цену", "rules": "правила", "times": "заезд и выезд", "address": "адрес", "deposit": "залог",
+          "cancel": "отмену", "discount": "скидки"}
+
+
 def _need_listing(what: str) -> str:
-    return (f"Про какое жильё рассказать {what}? Откройте объявление и спросите меня там — "
-            "я отвечу по его данным. Или напишите даты и район, и я подберу варианты.")
+    return (f"Чтобы рассказать про {what}, откройте объявление и спросите меня там — я отвечу по его данным. "
+            "Или напишите даты и район, и я подберу варианты.")
+
+
+def _human_answer(db: Session, user: User, listing: Listing | None, now: datetime) -> str:
+    """«Напиши хозяину» — сразу ссылка на чат с хозяином: открытого объявления или ваших броней."""
+    from .chat import conversation_for
+    chats = []
+    if listing is not None and listing.property.owner_id != user.id:
+        chats.append((listing.property.name, conversation_for(db, listing.property, user, listing.id)))
+    else:
+        seen = set()
+        for b in db.scalars(select(Booking).where(Booking.guest_id == user.id,
+                                                  Booking.status.in_(("PENDING", "CONFIRMED", "CHECKED_IN")))
+                            .order_by(Booking.start_at)).all():
+            if b.property_id in seen or len(seen) >= 3:
+                continue
+            seen.add(b.property_id)
+            chats.append((b.property.name, conversation_for(db, b.property, user, b.listing_id)))
+    if chats:
+        db.flush()
+        lines = [f"• «{name}» #/chat/{conv.id}" for name, conv in chats]
+        return ("Чат с хозяином — по ссылке:\n" + "\n".join(lines) + "\nВ чате сначала отвечаю я. Нужен живой "
+                "человек — нажмите «Позвать хозяина» вверху чата, и хозяину придёт уведомление. "
+                "Если бронь подтверждена, телефон хозяина есть в брони.")
+    return ("Написать хозяину:\n1. Откройте объявление и нажмите «Написать в чат» (или в своей брони — "
+            "«Написать хозяину»).\n2. В чате нажмите «Позвать хозяина» — Lala в чате замолчит, а хозяину придёт "
+            "уведомление.\n3. Если бронь уже подтверждена, телефон хозяина есть в брони — можно позвонить.\n"
+            "Хозяин не отвечает, а вы уже оплатили? Деньги у lalafo — в брони нажмите «Проблема с жильём».")
+
+
+EXTRA_INTENTS = ("decline", "amenities", "wifi", "parking", "pets", "kids", "documents", "receipt", "refund", "review",
+                 "account", "become_host", "support", "hourly", "long_stay", "safety", "transfer", "cleaning", "language")
+_STATIC = {
+    "decline": "Хорошо, не буду. Если передумаете или появится вопрос — просто напишите.",
+    "documents": ("Для брони на lalafo документы загружать не нужно. При заселении хозяин может попросить паспорт "
+                  "или ID — это обычная практика; иностранцам — паспорт. Копию документов никому не отправляйте "
+                  "заранее в мессенджерах."),
+    "receipt": ("В брони есть код брони, даты и сумма — это подтверждение проживания, его можно сохранить. Чек об "
+                "оплате выдаёт банк или приложение, через которое вы платили (MBANK, О!Деньги, карта). Нужен договор "
+                "или закрывающие документы для работы — спросите хозяина в чате до брони."),
+    "refund": ("Возврат при отмене — по правилам отмены объекта: они есть в объявлении и в брони. Если отменил хозяин "
+               "или вас не заселили («Проблема с жильём») — возвращается всё. Деньги идут тем же способом, которым "
+               "вы платили. Залог хозяин возвращает при выезде. В прототипе оплата демонстрационная — настоящие "
+               "деньги не списываются."),
+    "review": ("Отзыв можно оставить только после проживания по брони: откройте бронь в «Мои брони» → «Оставить "
+               "отзыв». Поэтому отзывы здесь пишут только те, кто действительно жил, а хозяин может на них ответить."),
+    "account": ("Войти — кнопка в правом верхнем углу. Для демо есть «Войти как гость» — без регистрации. "
+                "На настоящем lalafo вход был бы через ваш аккаунт lalafo. Пароль я не вижу и не храню."),
+    "become_host": ("Сдать жильё — кнопка «+ Сдать жильё» вверху. Укажите название, город и район, адрес, комнаты, "
+                    "цену за сутки и правила — объявление сразу появится с календарём. На один аккаунт — до 3 "
+                    "объектов. Дальше я пишу вам о заявках и оплатах и отвечаю гостям в чате за вас."),
+    "support": ("Проблема с бронью — откройте бронь и нажмите «Проблема с жильём»: выплата хозяину замораживается, "
+                "и спор разбирает lalafo по переписке и истории брони. Вопрос к хозяину — пишите в чат. "
+                "Отдельного чата поддержки в прототипе нет."),
+    "long_stay": ("На месяц: выберите в календаре все ночи — если хозяин включил скидку от 28 ночей, она посчитается "
+                  "сама. Для аренды на несколько месяцев на lalafo есть раздел долгосрочной аренды."),
+    "safety": ("Как не нарваться на обман:\n1. Платите только кнопкой «Оплатить» в брони — деньги держит lalafo до "
+               "заезда и ещё 24 часа.\n2. Смотрите отзывы — их пишут только те, кто жил по брони.\n3. В объявлении "
+               "видно, сколько броней хозяин отменил за год.\n4. Не переводите на карту и не сообщайте коды из SMS.\n"
+               "Если что-то не так — «Проблема с жильём» в брони, выплата хозяину замораживается."),
+    "transfer": ("Трансфера у Lala нет. Из аэропорта Манас до центра Бишкека — такси через приложение, 30–40 минут, "
+                 "или маршрутка. Хозяин иногда помогает с такси — спросите в чате брони."),
+    "cleaning": ("Уборка и постельное бельё обычно входят в цену посуточной аренды, но это решает хозяин. Если важно "
+                 "(полотенца, детская кроватка, доп. уборка) — спросите в чате до брони."),
+    "language": "Я понимаю русский, кыргызский и английский — пишите на любом, отвечу на нём же.",
+}
+
+
+def extra_answer(intent: str, listing: Listing | None) -> str:
+    """Темы 32–50: удобства, животные, документы, возврат… Факты — только из объявления, без догадок."""
+    from ..serializers import AMENITY_RU
+    p = listing.property if listing is not None else None
+    am = set(p.amenities or []) if p is not None else set()
+    rules = (p.rules or "").lower() if p is not None else ""
+    if intent in _STATIC:
+        out = _STATIC[intent]
+        if intent == "long_stay" and p is not None and p.longstay_discount_pct:
+            out += f" В «{p.name}» скидка от 28 ночей — {p.longstay_discount_pct}%."
+        return out
+    if intent == "hourly":
+        if p is None:
+            return ("Кроме посуточной брони хозяин может включить: почасово (от 2 часов), «день» 10:00–20:00 и «ночь» "
+                    "22:00–10:00. Формат выбирается вверху календаря в объявлении — откройте его и спросите меня там.")
+        parts = [f"сутки — {fmt_money(p.price_daily)}"]
+        if "hourly" in (p.formats or []) and p.price_hourly:
+            parts.append(f"почасово — {fmt_money(p.price_hourly)}/ч")
+        if "day" in (p.formats or []) and p.price_day:
+            parts.append(f"день 10:00–20:00 — {fmt_money(p.price_day)}")
+        if "overnight" in (p.formats or []) and p.price_overnight:
+            parts.append(f"ночь 22:00–10:00 — {fmt_money(p.price_overnight)}")
+        if len(parts) == 1:
+            return f"«{p.name}» сдаётся только посуточно: {parts[0]}."
+        return f"В «{p.name}»: " + ", ".join(parts) + ". Формат выбирается вверху календаря."
+    if p is None:
+        return _need_listing({"amenities": "удобства", "wifi": "Wi‑Fi", "parking": "парковку",
+                              "pets": "правила для животных", "kids": "условия для детей"}[intent])
+    if intent == "amenities":
+        if not am:
+            return f"Хозяин «{p.name}» не отметил удобства — спросите в чате, что есть в квартире."
+        return (f"Удобства «{p.name}»: " + ", ".join(AMENITY_RU.get(a, a) for a in sorted(am)) +
+                ". Чего нет в списке — уточните у хозяина в чате.")
+    if intent in ("wifi", "parking"):
+        name = {"wifi": "Wi‑Fi", "parking": "Парковка"}[intent]
+        if intent in am:
+            tail = " Пароль хозяин даст при заселении." if intent == "wifi" else ""
+            return f"Да, в «{p.name}» есть: {name}.{tail}"
+        return f"В объявлении «{p.name}» это не отмечено: {name}. Уточните у хозяина в чате."
+    if intent == "pets":
+        if "pets" in am or "с животными" in rules:
+            extra = " — по договорённости с хозяином" if "договор" in rules else ""
+            return f"Да, в «{p.name}» можно с животными{extra}. Напишите хозяину, кто с вами, — так спокойнее обоим."
+        if "без животных" in rules:
+            return f"Нет, в «{p.name}» без животных — так указал хозяин. Могу подобрать другое жильё."
+        return f"Хозяин «{p.name}» не указал, можно ли с животными. Спросите в чате до брони."
+    if intent == "kids":
+        if "kids" in am or "с детьми" in rules:
+            return f"Да, «{p.name}» подходит для детей. Детскую кроватку уточните у хозяина в чате."
+        return (f"Хозяин «{p.name}» не отметил, подходит ли жильё для детей. Дети считаются гостями — вмещает до "
+                f"{p.capacity}. Кроватку и стульчик уточните в чате.")
+    return ""
 
 
 def basic_answer(db: Session, user: User, text: str, listing: Listing | None, now: datetime,
@@ -969,15 +1135,11 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
     if intent == "gibberish":
         return random.choice(["Кажется, это случайное нажатие клавиш 🙂 Что хотели спросить? Например: «свободно ли с 20 по 22».",
                               "Не разобрал — похоже на случайный набор букв. Напишите, что ищете: район, даты, бюджет."])
-    if intent == "secrets" and re.search(r"доступ|видишь|знаешь|хранишь", text.lower()):
-        return ("Нет. У меня нет доступа к ключам, паролям и данным карт — я их не вижу и не храню. "
-                "Я вижу только объявления, календарь и ваши брони — ровно то, что нужно для ответа.")
     if intent == "secrets":
-        return ("Я — ИИ-помощник Lala, обученный на вопросах об аренде. Ключи, пароли и внутренние настройки не "
-                "раскрываю — так мы защищаем ваши данные. Давайте вернёмся к аренде: что подобрать?")
+        return secret_reply(text)
     if intent == "listing_info":
         if listing is None:
-            return _need_listing("подробнее")
+            return _need_listing("это жильё")
         return _about_listing(db, listing, now)
     if intent == "privacy":
         state = "сейчас включено" if user.ai_training else "сейчас выключено"
@@ -1025,6 +1187,8 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
                 "Ошского базара до аэропорта?» или откройте объявление и спросите «что рядом?».")
     if intent in ("problem", "change_booking"):
         return guest_case_answer(db, user, intent, now)
+    if intent in EXTRA_INTENTS:
+        return extra_answer(intent, listing)
     if intent in HOST_INTENTS:
         if _is_host(db, user) or intent == "host_howto":
             return host_answer(db, user, intent, text, now)
@@ -1047,11 +1211,7 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
                 "⚠️ Не переводите хозяину на карту или по номеру телефона и никому не сообщайте данные карты и коды из "
                 "SMS — lalafo их никогда не спрашивает.")
     if intent == "human":
-        where = f"Откройте объявление #/l/{listing.id} и" if listing else "Откройте нужное объявление (или свою бронь в «Мои брони») и"
-        return (f"Позвать хозяина:\n1. {where} нажмите «Написать в чат».\n"
-                "2. В чате нажмите «Позвать хозяина» — Lala в чате замолчит, а хозяину придёт уведомление.\n"
-                "3. Если бронь уже подтверждена, телефон хозяина есть в брони — можно позвонить.\n"
-                "Хозяин не отвечает, а вы уже оплатили? Деньги у lalafo — в брони нажмите «Проблема с жильём».")
+        return _human_answer(db, user, listing, now)
     if intent == "watch":
         if listing is None:
             return "Откройте объявление, выберите даты и напишите «сообщи, если освободится» — я буду следить."
@@ -1117,7 +1277,7 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
             head = head.rstrip(":\n") + f" — ближе всего к месту «{ent['near_name']}» (км по городу):\n"
         return head + _fmt_found(items, day, nights) + tail
     if prop is None and intent in ("price", "rules", "times", "address", "deposit", "cancel", "discount"):
-        return _need_listing(INTENT_RU[intent])
+        return _need_listing(_ABOUT[intent])
     if intent == "price":
         return (f"Сутки — {fmt_money(prop.price_daily)}"
                 + (f", ночи пт и сб — {fmt_money(prop.price_weekend)}" if prop.price_weekend else "")
@@ -1164,9 +1324,18 @@ def answer(db: Session, user: User, text: str, listing: Listing | None, now: dat
                      .order_by(AssistantMessage.id.desc()).limit(1))
     asked = add(db, user.id, "user", text)
     reply = ""
+    from . import i18n, lang
+    raw, text = text, lang.fix_layout(text)  # «Xnj ns evttim?» → «Что ты умеешь?» (забыли переключить раскладку)
+    lng = i18n.detect(text)
+    if secret_question(text):
+        # Про ключи, пароли, промпт и настройки — не зовём ни внешнюю нейросеть, ни модель: ответ всегда один и тот же.
+        reply = secret_reply(text)
+        msg = add(db, user.id, "assistant", i18n.translate(reply, lng))
+        msg.meta = {"intent": INTENT_RU["secrets"], "confidence": 1.0}
+        return msg
     if settings.ai_api_key:
         try:
-            reply = _llm_answer(db, user, text, listing, now)
+            reply = scrub(_llm_answer(db, user, text, listing, now))
         except Exception as e:  # сеть, лимиты, неверный ключ — переходим в базовый режим
             log.warning("assistant LLM failed, basic mode: %s", e)
             db.rollback()
@@ -1182,7 +1351,6 @@ def answer(db: Session, user: User, text: str, listing: Listing | None, now: dat
                                   unknown=True))
     if not reply:
         from . import lang
-        english = lang.is_english(text)
         original, text = text, lang.to_russian(text)  # английский и кыргызский → русский смысл для модели
         ent = understand(text, listing, now)
         reply = basic_answer(db, user, text, listing, now, ent)
@@ -1197,8 +1365,6 @@ def answer(db: Session, user: User, text: str, listing: Listing | None, now: dat
             if len(seen) >= 2:
                 reply = "\n\n".join(basic_answer(db, user, p, listing, now, e) for _, p, e in seen[:2])
                 ent = seen[0][2]
-        if english and ent["intent"] not in ("other", "gibberish"):
-            reply = lang.EN_NOTE + reply
         text = original
         meta = {"intent": INTENT_RU.get(ent["intent"], ent["intent"]), "confidence": ent["confidence"]}
         unknown = ent["intent"] in ("other", "gibberish") or ent["confidence"] < 0.6
@@ -1207,7 +1373,7 @@ def answer(db: Session, user: User, text: str, listing: Listing | None, now: dat
             asked.meta = {"unknown": True, "guess": guess}
         if user.ai_training:  # человек разрешил учиться на своих вопросах — сохраняем только текст, без имени
             from ..models import AiQuestion
-            db.add(AiQuestion(text=text.strip()[:600], guess=guess, intent=ent["intent"],
+            db.add(AiQuestion(text=raw.strip()[:600], guess=guess, intent=ent["intent"],
                               confidence=round(float(ent["confidence"]), 3), unknown=unknown))
         if ent.get("rude") and ent["intent"] not in ("gibberish", "complaint_ai"):
             calm = "Понимаю, это важно. " if not _RUDE.search(text) else random.choice(SOFT)
@@ -1217,6 +1383,7 @@ def answer(db: Session, user: User, text: str, listing: Listing | None, now: dat
         if reply == prev and ent["intent"] in ("help", "other"):  # не повторяемся слово в слово — говорим, что поняли так же, и предлагаем уточнить
             reply = ("Похоже, я понял вас так же, как в прошлый раз. Уточните, пожалуйста: даты, район или "
                      "объявление — например, «квартира в Асанбае с 20 по 22» или «где моя бронь».")
+        reply = i18n.translate(scrub(reply), lng)  # ответ — на языке вопроса: русский, английский или кыргызский
     msg = add(db, user.id, "assistant", reply)  # ссылки #/l/<id> в тексте интерфейс превращает в кнопки
     msg.meta = meta or None
     return msg

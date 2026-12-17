@@ -26,13 +26,25 @@ function chips() {
 }
 
 // Ссылки вида #/l/3 и #/booking/7 в тексте помощника превращаются в кнопки.
+// Подписи кнопок — на языке ответа: Lala отвечает по-русски, по-английски или по-кыргызски.
+const LINKS = {
+  ru: { open: 'открыть →', chat: 'в чат →', money: 'открыть «Деньги» →', booking: 'бронь →' },
+  en: { open: 'open →', chat: 'to chat →', money: 'open wallet →', booking: 'booking →' },
+  ky: { open: 'ачуу →', chat: 'чатка →', money: '«Деньги» ачуу →', booking: 'брон →' },
+};
+function langOf(text) {
+  const latin = (text.match(/[a-z]/gi) || []).length, cyr = (text.match(/[а-яёөүң]/gi) || []).length;
+  if (latin > cyr) return 'en';
+  return /[өүң]/i.test(text) ? 'ky' : 'ru';
+}
 function formatText(text) {
+  const L = LINKS[langOf(text)];
   return esc(text)
-    .replace(/#\/host\/bookings\/(\d+)/g, '<a class="ai-link" href="#/host/bookings/$1">открыть →</a>')
-    .replace(/#\/chat\/(\d+)/g, '<a class="ai-link" href="#/chat/$1">в чат →</a>')
-    .replace(/#\/host\/money/g, '<a class="ai-link" href="#/host/money">открыть «Деньги» →</a>')
-    .replace(/#\/l\/(\d+)/g, '<a class="ai-link" href="#/l/$1">открыть →</a>')
-    .replace(/#\/booking\/(\d+)/g, '<a class="ai-link" href="#/booking/$1">бронь →</a>')
+    .replace(/#\/host\/bookings\/(\d+)/g, `<a class="ai-link" href="#/host/bookings/$1">${L.open}</a>`)
+    .replace(/#\/chat\/(\d+)/g, `<a class="ai-link" href="#/chat/$1">${L.chat}</a>`)
+    .replace(/#\/host\/money/g, `<a class="ai-link" href="#/host/money">${L.money}</a>`)
+    .replace(/#\/l\/(\d+)/g, `<a class="ai-link" href="#/l/$1">${L.open}</a>`)
+    .replace(/#\/booking\/(\d+)/g, `<a class="ai-link" href="#/booking/$1">${L.booking}</a>`)
     .replace(/\n/g, '<br>');
 }
 
