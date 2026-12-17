@@ -233,3 +233,57 @@ def learned_phrases(db: DB):
     snippet = "# Размечено в пульте — вставить в конец dataset.py\n" + "\n".join(
         f'INTENTS["{k}"] += {v!r}' for k, v in by.items())
     return {"items": [{"text": p.text, "intent": p.intent} for p in rows], "dataset_snippet": snippet}
+
+
+# ---------- споры: поддержка lalafo решает по истории брони и переписке ----------
+
+class DisputeDecision(BaseModel):
+    result: str = Field(pattern=r"^(host|guest)$")
+    comment: str = Field(default="", max_length=300)
+
+
+def _dispute_dict(db, b: Booking) -> dict:
+    from ..models import Conversation, Message
+    from ..serializers import iso
+    from ..services.payments import paid_amount
+    conv = db.scalar(select(Conversation).where(Conversation.property_id == b.property_id,
+                                                Conversation.guest_id == b.guest_id)) if b.guest_id else None
+    msgs = list(db.scalars(select(Message).where(Message.conversation_id == conv.id)
+                           .order_by(Message.id.desc()).limit(30)))[::-1] if conv else []
+    owner_id = b.property.owner_id
+
+    def who(m) -> str:
+        if m.kind == "bot":
+            return "Lala AI"
+        if m.kind in ("system", "booking", "payment"):
+            return "система"
+        return "хозяин" if m.sender_id == owner_id else "гость"
+
+    return {"id": b.id, "code": b.code, "property": b.property.name, "status": bsvc.STATUS_RU[b.status],
+            "guest": b.guest_name or (b.guest.name if b.guest else ""), "host": b.property.owner.name,
+            "when": bsvc.when(b), "dispute": b.dispute, "dispute_at": iso(b.dispute_at),
+            "paid": paid_amount(b, "rental") - paid_amount(b, "refund"), "result": b.dispute_result,
+            "resolved_at": iso(b.dispute_resolved_at),
+            "history": [{"at": iso(h.created_at), "from": bsvc.STATUS_RU.get(h.from_status or "", ""),
+                         "to": bsvc.STATUS_RU.get(h.to_status, h.to_status), "note": h.note} for h in b.history],
+            "payments": [{"at": iso(p.created_at), "kind": p.kind, "amount": p.amount, "status": p.status,
+                          "method": p.method} for p in b.payments],
+            "chat": [{"at": iso(m.created_at), "who": who(m), "text": m.text[:400]} for m in msgs]}
+
+
+@router.get("/disputes")
+def disputes(db: DB):
+    """Открытые споры — сверху, решённые — ниже. Всё, что нужно для решения: история, оплаты, переписка."""
+    rows = list(db.scalars(select(Booking).where(Booking.dispute != "").order_by(Booking.dispute_at.desc())))
+    items = [_dispute_dict(db, b) for b in rows]
+    return {"open": [x for x in items if not x["result"]], "resolved": [x for x in items if x["result"]]}
+
+
+@router.post("/disputes/{booking_id}/resolve")
+def resolve_dispute(booking_id: int, body: DisputeDecision, db: DB):
+    b = db.get(Booking, booking_id)
+    if b is None:
+        raise HTTPException(404, "Бронь не найдена")
+    bsvc.resolve_dispute(db, b, body.result, body.comment.strip(), utcnow())
+    log.info("dispute %s resolved for %s", b.code, body.result)
+    return _dispute_dict(db, b)

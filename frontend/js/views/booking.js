@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { $, $$, busy, dayOf, esc, fmtDay, hhmm, modal, money, payTag, safeDealHtml, statusTag, toast, DEP_RU } from '../ui.js';
 import { session } from '../session.js';
 import { calendarHtml } from './listing.js';
+import { historyHtml } from './host.js';
 
 const METHOD_HELP = { qr: 'Сканируйте QR в приложении банка', mbank: 'Подтвердите платёж в MBANK', odengi: 'Подтвердите платёж в О!Деньги', visa: 'Введите данные карты на странице банка' };
 
@@ -40,8 +41,8 @@ export async function render(main, id) {
     'Даты освободились. Деньги не списывались.',
     `<a href="#/l/${b.listing_id}">Посмотреть другие даты</a>`]);
   else if (b.status === 'NO_SHOW') banner = box('bad', 'Хозяин отметил, что вы не приехали', [
-    b.dispute ? `Вы оспорили отметку: «${esc(b.dispute)}». Деньги у lalafo, пока поддержка разбирается.` : 'Если вы приезжали или хозяин не пустил вас — оспорьте отметку в течение 3 дней. Выплата хозяину будет заморожена до решения.']);
-  else if (b.status === 'COMPLETED') banner = box('', 'Проживание завершено', ['Спасибо, что выбрали это жильё!', b.dispute ? `Ваш спор: «${esc(b.dispute)}» — на рассмотрении.` : '']);
+    b.dispute ? (b.dispute_result ? `Спор решён поддержкой lalafo: ${b.dispute_result === 'guest' ? 'деньги возвращены вам' : 'деньги переведены хозяину'}.` : `Вы оспорили отметку: «${esc(b.dispute)}». Деньги у lalafo, пока поддержка разбирается.`) : 'Если вы приезжали или хозяин не пустил вас — оспорьте отметку в течение 3 дней. Выплата хозяину будет заморожена до решения.']);
+  else if (b.status === 'COMPLETED') banner = box('', 'Проживание завершено', ['Спасибо, что выбрали это жильё!', b.dispute ? (b.dispute_result ? `Ваш спор решён поддержкой lalafo: ${b.dispute_result === 'guest' ? 'деньги возвращены вам' : 'деньги переведены хозяину'}. Подробности — в истории брони.` : `Ваш спор: «${esc(b.dispute)}» — на рассмотрении у поддержки lalafo.`) : '']);
   banner += safeDealHtml(b, 'guest');
   const showCal = b.listing_id && ['PENDING', 'CONFIRMED'].includes(b.status) && b.format !== 'hourly';
 
@@ -76,6 +77,7 @@ export async function render(main, id) {
           ${b.format === 'daily' && ['PENDING', 'CONFIRMED', 'CHECKED_IN'].includes(b.status) ? '<button class="btn ghost" id="change">Перенести или продлить</button>' : ''}
           ${['PENDING', 'CONFIRMED'].includes(b.status) ? '<button class="btn danger" id="cancel">Отменить бронь</button>' : ''}
         </div>
+        <details class="more"><summary>История брони</summary>${historyHtml(b.history)}</details>
       </div>
       <aside class="book-panel card"><h2>Стоимость</h2>
         <table class="lines">${b.items.map((i) => `<tr class="${i.amount < 0 ? 'disc' : ''}"><td>${esc(i.label)}</td><td>${i.amount < 0 ? '−' : ''}${money(Math.abs(i.amount))}</td></tr>`).join('')}

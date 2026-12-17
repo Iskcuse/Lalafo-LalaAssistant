@@ -140,6 +140,7 @@ def booking_dict(db: Session, b: Booking, side: str, now: datetime) -> dict:
         "cancellation": bsvc.cancellation_terms(b, now) if b.status in ("PENDING", "CONFIRMED") else None,
         "created_at": iso(b.created_at),
         "cancelled_by": b.cancelled_by, "dispute": b.dispute, "dispute_at": iso(b.dispute_at),
+        "dispute_result": b.dispute_result,
         "can_dispute": side == "guest" and bsvc.can_dispute(b, now),
         "payout": _payout(b, now) | {"can_release": side == "guest" and bsvc.can_release(b, now)},
         "needs_outcome": bsvc.needs_outcome(b, now),
@@ -147,6 +148,9 @@ def booking_dict(db: Session, b: Booking, side: str, now: datetime) -> dict:
         "deposit_returned": sum(x.amount for x in b.payments if x.kind == "deposit_return" and x.status == "succeeded"),
     }
     confirmed = b.status in ("CONFIRMED", "CHECKED_IN", "COMPLETED")
+    # История брони видна обоим участникам: что и когда менялось и почему.
+    data["history"] = [{"from": h.from_status, "to": h.to_status, "note": h.note, "at": iso(h.created_at)}
+                       for h in b.history]
     if side == "guest":
         owner = p.owner
         data["owner"] = {"name": owner.name, "phone": owner.phone if confirmed else None}
@@ -156,8 +160,8 @@ def booking_dict(db: Session, b: Booking, side: str, now: datetime) -> dict:
         data["internal_note"] = b.internal_note
         data["cleaned"] = b.cleaned
         data["address"] = p.address
-        data["history"] = [{"from": h.from_status, "to": h.to_status, "note": h.note, "at": iso(h.created_at)}
-                           for h in b.history]
+        undo = bsvc.undo_info(b, now)
+        data["undo"] = {"label": undo["label"], "until": iso(undo["until"])} if undo else None
         conv = db.scalar(select(Conversation.id).where(Conversation.property_id == b.property_id,
                                                        Conversation.guest_id == b.guest_id)) if b.guest_id else None
         data["conversation_id"] = conv

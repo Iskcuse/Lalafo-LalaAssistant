@@ -610,8 +610,12 @@ main > h1:first-child { margin-top: 10px; }
 .money-row > b { flex: none; white-space: nowrap; }
 @media (max-width: 760px) { .money-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .money-tile b { font-size: 18px; } }
 /* Подсказки-вопросы в окне Lala: полоса прокрутки не закрывает текст */
-.ai-chips { scrollbar-width: none; }
-.ai-chips::-webkit-scrollbar { display: none; }
+/* Подсказки листаются вбок: тонкая полоса прокрутки под кнопками, со своим местом — текст не перекрывает */
+.ai-chips { padding-bottom: 8px; scrollbar-width: thin; scrollbar-color: #b9d8c6 transparent; }
+.ai-chips::-webkit-scrollbar { height: 5px; }
+.ai-chips::-webkit-scrollbar-track { background: transparent; }
+.ai-chips::-webkit-scrollbar-thumb { background: #b9d8c6; border-radius: 3px; }
+.ai-chip { flex: none; }
 .post-form { max-width: 760px; margin-top: 14px; }
 .post-form textarea { min-height: 80px; }
 @media (max-width: 600px) { .post-form .grid3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
@@ -620,3 +624,22 @@ main > h1:first-child { margin-top: 10px; }
 @media (min-width: 901px) { .lcard .lc-body { padding-bottom: 8px; } }
 /* Пульт: длинный список вопросов прокручивается внутри, на телефоне — по горизонтали */
 .train-wrap { max-height: 520px; overflow: auto; }
+
+/* Чат: сразу видно, с кем разговор и кто сейчас отвечает — Lala AI или человек */
+.chat-who { display: flex; gap: 10px; align-items: flex-start; min-width: 0; }
+.chat-who .back-link { align-self: center; font-size: 20px; text-decoration: none; padding: 0 2px; }
+.chat-who .avatar { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
+  font-weight: 700; font-size: 17px; color: #fff; background: var(--green, #1a9b5c); }
+.chat-who .avatar.guest { background: #5b6bd6; }
+.chat-empty { margin: 14px 16px 0; padding: 12px 14px; border-radius: 12px; background: #f1f8f4; color: #2c4a3a; line-height: 1.45; }
+
+/* История брони — лента событий */
+.timeline { list-style: none; margin: 8px 0 0; padding: 0 0 0 14px; border-left: 2px solid var(--line); display: grid; gap: 8px; }
+.timeline li { position: relative; }
+.timeline li::before { content: ''; position: absolute; left: -20px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--green, #1a9b5c); }
+/* На телефоне подсказки листаются пальцем — полосу прокрутки прячем */
+@media (hover: none) { .ai-chips { scrollbar-width: none; padding-bottom: 0; } .ai-chips::-webkit-scrollbar { display: none; } }
+/* Клавиатура телефона не перекрывает поле ввода Lala: высота окна = видимая часть экрана (--vvh из assistant.js) */
+@media (max-width: 760px) { .ai-panel { height: var(--vvh, 100dvh); bottom: auto; } }
+/* На странице чата кнопка Lala AI поднимается над полем «Сообщение», чтобы не закрывать «Отправить» */
+body:has(.chat.has-open) .ai-fab { bottom: 96px; }

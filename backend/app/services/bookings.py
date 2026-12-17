@@ -21,6 +21,7 @@ from ..models import (
     BookingPriceItem,
     BookingStatusHistory,
     Listing,
+    Payment,
     Property,
     User,
 )
@@ -277,6 +278,35 @@ def reject(db: Session, booking: Booking, host: User, reason: str, now: datetime
 
 
 HOST_ACTIONS = {"check_in": "CHECKED_IN", "check_out": "COMPLETED", "complete": "COMPLETED", "no_show": "NO_SHOW"}
+UNDO_MINUTES = 15
+_UNDO_LABEL = {"CHECKED_IN": "Гость заселился", "COMPLETED": "Гость прожил", "NO_SHOW": "Не приехал"}
+
+
+def undo_info(booking: Booking, now: datetime) -> dict | None:
+    """Хозяин нажал отметку по ошибке — 15 минут её можно отменить, пока деньги не ушли и нет спора."""
+    if booking.status not in _UNDO_LABEL or booking.dispute or booking.payout_released_at:
+        return None
+    last = max(booking.history, key=lambda h: (h.created_at, h.id), default=None)
+    if last is None or last.to_status != booking.status or last.from_status != "CONFIRMED" or not last.actor_id:
+        return None
+    if last.note.startswith("Ранний выезд"):
+        return None  # ночи уже освободились в календаре — откат запутает гостей
+    created = last.created_at if last.created_at.tzinfo else last.created_at.replace(tzinfo=now.tzinfo)
+    until = created + timedelta(minutes=UNDO_MINUTES)
+    return {"label": _UNDO_LABEL[booking.status], "until": until} if now <= until else None
+
+
+def undo_mark(db: Session, booking: Booking, host: User, now: datetime) -> Booking:
+    with tx(db):
+        info = undo_info(booking, now)
+        if info is None:
+            raise BookingError(409, f"Отметку можно отменить только в течение {UNDO_MINUTES} минут, пока нет спора "
+                                    "и деньги ещё у lalafo")
+        booking.history.append(BookingStatusHistory(from_status=booking.status, to_status="CONFIRMED", actor_id=host.id,
+                                                    note=f"Хозяин отменил отметку «{info['label']}»"))
+        booking.status = "CONFIRMED"
+        chat.system_message(db, booking, f"Хозяин отменил отметку «{info['label']}» по брони {booking.code}.")
+    return booking
 
 
 def host_transition(db: Session, booking: Booking, host: User, action: str, now: datetime) -> Booking:
@@ -334,7 +364,7 @@ def payout(booking: Booking, now: datetime) -> dict:
     if all(p.method == "cash" for p in paid):
         return {"state": "DIRECT"}
     amount = paid_amount(booking)
-    if booking.dispute:
+    if booking.dispute and not booking.dispute_result:
         return {"state": "FROZEN", "amount": amount}
     if booking.payout_released_at:
         return {"state": "RELEASED", "amount": amount, "at": booking.payout_released_at}
@@ -393,6 +423,42 @@ def open_dispute(db: Session, booking: Booking, guest: User, text: str, now: dat
                f"#/host/bookings/{booking.id}")
         chat.system_message(db, booking, f"Гость оспаривает бронь {booking.code}: «{text}». Деньги остаются "
                                          "у lalafo, пока поддержка не разберётся.")
+    return booking
+
+
+def resolve_dispute(db: Session, booking: Booking, result: str, comment: str, now: datetime) -> Booking:
+    """Поддержка lalafo решает спор по истории брони и переписке: выплатить хозяину или вернуть гостю.
+    Оплата — симуляция: «возврат» и «выплата» — записи в брони, настоящие деньги не двигаются."""
+    from .payments import paid_amount, recalc_payment_status
+    with tx(db):
+        if not booking.dispute or booking.dispute_result:
+            raise BookingError(409, "Спора нет или он уже решён")
+        if result not in ("host", "guest"):
+            raise BookingError(422, "Решение: host или guest")
+        booking.dispute_result, booking.dispute_resolved_at = result, now
+        if result == "host":
+            booking.payout_released_at = now
+            text = "Спор решён в пользу хозяина: деньги переведены хозяину."
+        else:
+            paid = paid_amount(booking, "rental") - paid_amount(booking, "refund")
+            if paid > 0:
+                booking.payments.append(Payment(booking_id=booking.id, kind="refund", method="other", amount=paid,
+                                                status="succeeded", note="Возврат по решению поддержки"))
+            if booking.deposit_status == "HELD":
+                booking.payments.append(Payment(booking_id=booking.id, kind="deposit_return", method="other",
+                                                amount=booking.deposit, status="succeeded",
+                                                note="Возврат залога по решению поддержки"))
+            recalc_payment_status(booking)
+            text = f"Спор решён в пользу гостя: {fmt_money(paid)} возвращены гостю."
+        if comment:
+            text += f" Комментарий поддержки: {comment}"
+        booking.history.append(BookingStatusHistory(from_status=booking.status, to_status=booking.status,
+                                                    note=f"Поддержка lalafo: {text}"))
+        for uid in (booking.guest_id, booking.property.owner_id):
+            if uid:
+                notify(db, uid, "dispute", f"Бронь {booking.code}: {text}",
+                       f"#/booking/{booking.id}" if uid == booking.guest_id else f"#/host/bookings/{booking.id}")
+        chat.system_message(db, booking, f"Бронь {booking.code}. {text}")
     return booking
 
 

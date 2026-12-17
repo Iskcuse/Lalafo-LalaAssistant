@@ -25,6 +25,18 @@ function chips() {
   return ['Найди квартиру в центре на 2 ночи', 'Что свободно на Иссык-Куле?', 'Где моя бронь?', 'Что ты умеешь?'];
 }
 
+// На телефоне клавиатура уменьшает видимую часть экрана — подгоняем окно Lala, чтобы поле ввода было видно.
+if (window.visualViewport) {
+  const fit = () => {
+    document.documentElement.style.setProperty('--vvh', `${Math.round(window.visualViewport.height)}px`);
+    const panel = document.getElementById('ai-panel');
+    if (panel && window.matchMedia('(max-width: 760px)').matches) panel.style.top = `${Math.round(window.visualViewport.offsetTop)}px`;
+  };
+  window.visualViewport.addEventListener('resize', fit);
+  window.visualViewport.addEventListener('scroll', fit);
+  fit();
+}
+
 // Ссылки вида #/l/3 и #/booking/7 в тексте помощника превращаются в кнопки.
 // Подписи кнопок — на языке ответа: Lala отвечает по-русски, по-английски или по-кыргызски.
 const LINKS = {
@@ -109,6 +121,9 @@ function renderPanel() {
     : '<div class="ai-login"><p>Войдите, чтобы я мог следить за вашими бронями и датами.</p><button class="btn wide" id="ai-login">Войти</button></div>'}`;
   const body = $('#ai-body');
   body.scrollTop = body.scrollHeight;
+  // Колёсико мыши над подсказками листает их вбок — не нужно искать горизонтальную полосу.
+  const chipRow = $('.ai-chips');
+  if (chipRow) chipRow.onwheel = (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { chipRow.scrollLeft += e.deltaY; e.preventDefault(); } };
   $('#ai-close').onclick = () => toggle(false);
   // Нажали ссылку в ответе или событии («Открыть бронь», «открыть →») — закрываем окно, чтобы страница была видна.
   body.onclick = (e) => { if (e.target.closest('a[href^="#/"]')) toggle(false); };
@@ -142,6 +157,8 @@ function renderPanel() {
   panel.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => send(b.dataset.q); });
   $('#ai-form').onsubmit = (e) => { e.preventDefault(); send($('#ai-input').value); };
   if (state.open && window.matchMedia('(min-width: 721px)').matches) $('#ai-input').focus();
+  const inp = $('#ai-input');
+  if (inp) inp.addEventListener('focus', () => setTimeout(() => { const b = $('#ai-body'); if (b) b.scrollTop = b.scrollHeight; inp.scrollIntoView({ block: 'nearest' }); }, 300));
 }
 
 function renderFab() {

@@ -204,6 +204,9 @@ class Booking(TimestampMixin, Base):
     dispute: Mapped[str] = mapped_column(Text, default="", nullable=False)  # спор гостя (например, «не приехал»)
     dispute_at: Mapped[datetime | None] = mapped_column(DateTime)
     payout_released_at: Mapped[datetime | None] = mapped_column(DateTime)  # гость подтвердил: всё в порядке
+    # Решение спора поддержкой lalafo: "host" — выплата хозяину, "guest" — возврат гостю, "" — ещё не решён.
+    dispute_result: Mapped[str] = mapped_column(String(8), default="", server_default="", nullable=False)
+    dispute_resolved_at: Mapped[datetime | None] = mapped_column(DateTime)
 
     property: Mapped[Property] = relationship()
     listing: Mapped[Listing | None] = relationship()

@@ -35,6 +35,11 @@ export async function render(main) {
       <button class="btn danger" id="reset">Полный сброс демо</button>
     </div>
     <div class="card stack">
+      <h2 style="margin:0">Споры — поддержка lalafo</h2>
+      <p class="small" style="margin:0">Гость нажал «Проблема с жильём» или «Оспорить отметку» — выплата хозяину заморожена. Здесь видно всё для решения: история брони, оплаты и переписка в чате (как чек и переписка на FunPay). Оплата — симуляция: решение меняет записи в брони, настоящие деньги не двигаются.</p>
+      <div id="disp" class="small muted">Загрузка…</div>
+    </div>
+    <div class="card stack">
       <h2 style="margin:0">Обучить Lala AI</h2>
       <p class="small" style="margin:0">Вопросы посетителей, которые модель не поняла или поняла неуверенно. Выберите, что хотел человек, и нажмите «Научить» — модель дообучится сразу, без деплоя. Личные данные (имена, телефоны) не размечайте.</p>
       <div id="unk" class="small muted">Загрузка…</div>
@@ -45,6 +50,36 @@ export async function render(main) {
     <button class="btn ghost small" id="reload" style="justify-self:start">Обновить цифры</button>
   </div>`;
   loadTraining();
+  loadDisputes();
+}
+
+function disputeCard(d, open) {
+  const day = (iso) => (iso ? new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+  const KIND = { rental: 'аренда', deposit: 'залог', refund: 'возврат', deposit_return: 'возврат залога' };
+  return `<div class="card" style="margin-top:8px"><div class="row between"><b>${esc(d.code)} · ${esc(d.property)}</b><span class="tag ${open ? 'red' : 'green'}">${open ? 'ждёт решения' : (d.result === 'host' ? 'решён: хозяину' : 'решён: гостю')}</span></div>
+    <div class="small">Гость: <b>${esc(d.guest)}</b> · хозяин: <b>${esc(d.host)}</b> · ${esc(d.when)} · статус: ${esc(d.status)} · оплачено через lalafo: <b>${d.paid.toLocaleString('ru-RU')} сом</b></div>
+    <div class="alert warn" style="margin:8px 0">Жалоба гостя (${day(d.dispute_at)}): «${esc(d.dispute)}»</div>
+    <details><summary>История брони (${d.history.length})</summary><ul class="small">${d.history.map((h) => `<li>${day(h.at)} — ${esc(h.from ? `${h.from} → ` : '')}${esc(h.to)}${h.note ? ` · ${esc(h.note)}` : ''}</li>`).join('')}</ul></details>
+    <details><summary>Оплаты (${d.payments.length})</summary><ul class="small">${d.payments.map((p) => `<li>${day(p.at)} — ${esc(KIND[p.kind] || p.kind)} ${p.amount.toLocaleString('ru-RU')} сом · ${esc(p.status)} · ${esc(p.method)}</li>`).join('')}</ul></details>
+    <details><summary>Переписка в чате (${d.chat.length})</summary><ul class="small">${d.chat.map((m) => `<li><b>${esc(m.who)}</b> ${day(m.at)}: ${esc(m.text)}</li>`).join('') || '<li>Чата нет</li>'}</ul></details>
+    ${open ? `<label class="field" style="margin-top:8px">Комментарий для гостя и хозяина<input data-cmt="${d.id}" maxlength="300" placeholder="Например: фото в чате подтверждают, что квартира не как в объявлении"></label>
+      <div class="row" style="margin-top:6px"><button class="btn" data-res="${d.id}" data-r="guest">Вернуть деньги гостю</button><button class="btn ghost" data-res="${d.id}" data-r="host">Выплатить хозяину</button></div>` : ''}</div>`;
+}
+
+function loadDisputes() {
+  call('GET', '/api/admin/disputes').then((r) => {
+    const el = $('#disp');
+    el.innerHTML = (r.open.length ? r.open.map((d) => disputeCard(d, true)).join('') : '<p style="margin:0">Открытых споров нет.</p>')
+      + (r.resolved.length ? `<details style="margin-top:8px"><summary>Решённые (${r.resolved.length})</summary>${r.resolved.map((d) => disputeCard(d, false)).join('')}</details>` : '');
+    $$('[data-res]', el).forEach((b) => { b.onclick = () => busy(b, async () => {
+      const comment = ($(`[data-cmt="${b.dataset.res}"]`, el) || {}).value || '';
+      try {
+        await api.raw('POST', `/api/admin/disputes/${b.dataset.res}/resolve`, { result: b.dataset.r, comment }, { 'X-Admin-Token': getCode() });
+        toast(b.dataset.r === 'guest' ? 'Деньги возвращены гостю, обе стороны получили уведомление' : 'Деньги переведены хозяину, обе стороны получили уведомление');
+        loadDisputes();
+      } catch (err) { toast(err.message); }
+    }); });
+  }).catch(() => { $('#disp').textContent = ''; });
 }
 
 let trainMode = 'unknown'; // «Непонятые» или «Все вопросы»: во втором режиме видно, как модель поняла каждый вопрос

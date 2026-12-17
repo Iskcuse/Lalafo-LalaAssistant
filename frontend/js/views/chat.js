@@ -16,9 +16,18 @@ export async function render(main, convId) {
   const draw = async (data) => {
     const cm = $('#cm');
     const host = data.side === 'host';
-    cm.innerHTML = `<div class="chat-top"><div><a href="#/chat" class="small">‹ Все чаты</a> <b>${esc(data.property.name)}</b><div class="small muted">${host ? 'Гость' : 'Хозяин'}: ${esc(data.other)}</div></div>
+    const initial = (data.other || '?').trim().charAt(0).toUpperCase();
+    const who = host ? 'Гость' : 'Хозяин';
+    // Кто сейчас отвечает гостю — главное, что нужно видеть в чате: Lala AI за хозяина или сам хозяин.
+    const status = data.bot_enabled
+      ? `<span class="tag">🤖 Сейчас отвечает Lala AI${host ? ' за вас' : ' за хозяина'}</span>`
+      : `<span class="tag green">👤 Отвечает ${host ? 'вы' : 'хозяин'}</span>`;
+    cm.innerHTML = `<div class="chat-top"><div class="chat-who"><a href="#/chat" class="small back-link">‹</a><span class="avatar ${host ? 'guest' : 'host'}">${esc(initial)}</span>
+        <div><b>${esc(data.other)}</b> <span class="small muted">· ${who.toLowerCase()}</span>
+        <div class="small muted">${data.listing_id ? `<a href="#/l/${data.listing_id}">${esc(data.property.name)}</a>` : esc(data.property.name)}</div><div style="margin-top:4px">${status}</div></div></div>
       ${host ? `<label class="switch small" title="Lala AI отвечает гостю за вас на типовые вопросы: даты, цена, адрес, заезд, правила"><input type="checkbox" id="bot" ${data.bot_enabled ? 'checked' : ''}>Lala AI отвечает</label>`
-        : (data.bot_enabled ? '<button class="btn ghost small" id="call">Позвать хозяина</button>' : '<span class="tag green">Отвечает хозяин</span>')}</div>
+        : (data.bot_enabled ? '<button class="btn small" id="call" title="Lala замолчит, а хозяину придёт уведомление">👤 Позвать хозяина</button>' : '')}</div>
+      ${!data.messages.length ? `<div class="chat-empty small">${host ? 'Гость ещё ничего не написал.' : `Это чат с хозяином «${esc(data.property.name)}». Спросите про даты, цену или заезд — на типовые вопросы сразу отвечает Lala AI, а «Позвать хозяина» передаст разговор человеку.`}</div>` : ''}
       <div class="msgs" id="msgs">${data.messages.map((m) => msgHtml(m, host)).join('')}</div>
       ${host && data.templates ? `<div class="quick">${data.templates.map((t) => `<button class="chip" data-tpl="${t.id}" title="${esc(t.text)}">${esc(t.title)}</button>`).join('')}</div>` : ''}
       ${!host && data.bot_enabled ? `<div class="quick">${['Свободно на выходные?', 'Сколько стоит?', 'Где находится?', 'Во сколько заезд?', 'Какие правила?'].map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : ''}
@@ -64,5 +73,8 @@ function msgHtml(m, host) {
   const cls = m.kind === 'bot' ? 'bot' : (m.kind === 'system' ? 'system' : (m.mine ? 'me' : ''));
   // Кто пишет: имя и роль над сообщением (как «Lala AI · отвечает за хозяина» у ответов Lala).
   const who = m.author && m.kind === 'text' ? `<span class="who ${m.author.role === 'Хозяин' ? 'host' : 'guest'}">${m.mine ? 'Вы' : esc(m.author.name)} · ${m.author.role.toLowerCase()}</span>` : '';
-  return `<div class="msg ${cls}">${who}${esc(m.text)}${m.kind === 'system' ? '' : t}</div>`;
+  // Ссылки из ответов Lala (#/l/3, #/booking/7) — кнопками, как в окне Lala AI.
+  const body = esc(m.text).replace(/#\/l\/(\d+)/g, '<a class="ai-link" href="#/l/$1">открыть →</a>')
+    .replace(/#\/booking\/(\d+)/g, '<a class="ai-link" href="#/booking/$1">бронь →</a>');
+  return `<div class="msg ${cls}">${who}${body}${m.kind === 'system' ? '' : t}</div>`;
 }

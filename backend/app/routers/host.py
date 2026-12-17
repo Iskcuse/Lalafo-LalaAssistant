@@ -423,6 +423,8 @@ def booking_action(booking_id: int, action: str, user: CurrentUser, db: DB, body
         bsvc.reject(db, b, user, reason, now)
     elif action in bsvc.HOST_ACTIONS:
         bsvc.host_transition(db, b, user, action, now)
+    elif action == "undo":
+        bsvc.undo_mark(db, b, user, now)
     elif action == "cancel":
         bsvc.cancel(db, b, user, "host", reason, now)
     elif action == "ready":

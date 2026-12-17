@@ -13,6 +13,15 @@ function guard() { return session.require(); }
 
 const CANCEL_REASONS = ['Объект неисправен (вода, свет, отопление)', 'Двойная бронь с другой площадки', 'Срочно нужен ремонт', 'Личные обстоятельства'];
 
+const HIST_RU = { DRAFT: 'черновик', PENDING: 'заявка', CONFIRMED: 'подтверждена', CHECKED_IN: 'гость заселился', COMPLETED: 'завершена',
+  REJECTED: 'отклонена', EXPIRED: 'истекла', CANCELLED: 'отменена', NO_SHOW: 'гость не приехал' };
+// История брони: каждое изменение статуса и кто его сделал — понятными словами, по времени.
+export function historyHtml(history) {
+  if (!history || !history.length) return '<p class="small muted">Пока без изменений.</p>';
+  return `<ol class="timeline small">${history.map((h) => `<li><span class="muted">${fmtDay(dayOf(h.at))}, ${hhmm(h.at)}</span> — ${h.from && h.from !== h.to
+    ? `${esc(HIST_RU[h.from] || h.from)} → <b>${esc(HIST_RU[h.to] || h.to)}</b>` : `<b>${esc(HIST_RU[h.to] || h.to)}</b>`}${h.note ? `<div class="muted">${esc(h.note)}</div>` : ''}</li>`).join('')}</ol>`;
+}
+
 // Действия над бронью — одинаковые в календаре, обзоре и карточке брони.
 export function bookingActions(b) {
   const started = new Date(b.start) <= new Date();
@@ -27,7 +36,7 @@ export function bookingActions(b) {
   return a;
 }
 
-const DONE_RU = { confirm: 'Бронь подтверждена, гость получил уведомление', check_in: 'Отмечено: гость заселился', check_out: 'Отмечено: гость выехал', complete: 'Бронь закрыта — гость прожил', no_show: 'Отмечено: гость не приехал. Гость может оспорить в течение 3 дней', reject: 'Заявка отклонена', cancel: 'Бронь отменена, гостю оформлен возврат' };
+const DONE_RU = { confirm: 'Бронь подтверждена, гость получил уведомление', check_in: 'Отмечено: гость заселился. Ошиблись — в карточке брони 15 минут можно отменить', check_out: 'Отмечено: гость выехал', complete: 'Бронь закрыта — гость прожил. Ошиблись — 15 минут можно отменить в карточке брони', no_show: 'Отмечено: гость не приехал. Гость может оспорить в течение 3 дней', reject: 'Заявка отклонена', cancel: 'Бронь отменена, гостю оформлен возврат' };
 
 // Выполняет действие; для отмены/отказа/раннего выезда сначала спрашивает подтверждение.
 export function runAction(b, a, done) {
@@ -332,6 +341,7 @@ export async function renderBooking(main, id) {
   const mods = b.modifications.filter((m) => m.status === 'pending');
   main.innerHTML = nav('#/host/bookings') + `
     <div class="crumbs"><a href="#/host/bookings">Бронирования</a> › ${esc(b.code)}</div>
+    ${b.undo ? `<div class="alert info row between">Вы отметили «${esc(b.undo.label)}». Ошиблись? Отменить можно до ${hhmm(b.undo.until)}. <button class="btn ghost small" id="undo">Отменить отметку</button></div>` : ''}
     ${b.needs_outcome ? '<div class="alert warn">Заезд прошёл, а итог не отмечен. Нажмите «Гость прожил» или «Не приехал» — так бронь уйдёт из активных.</div>' : ''}
     ${safeDealHtml(b, 'host')}
     ${b.status === 'CANCELLED' && b.cancelled_by ? `<div class="alert info">Отменил ${b.cancelled_by === 'host' ? 'хозяин' : 'гость'}.${b.refunded ? ` Гостю возвращено ${money(b.refunded)}.` : ''}</div>` : ''}
@@ -349,7 +359,7 @@ export async function renderBooking(main, id) {
         ${m.proposed_by === 'guest' ? `<div class="row"><button class="btn" data-mod="${m.id}" data-a="1">Согласиться</button><button class="btn ghost" data-mod="${m.id}" data-a="0">Отказать</button></div>` : ''}</div>`).join('')}
       <div class="row">${actions.join('')}${b.conversation_id ? `<a class="btn ghost" href="#/chat/${b.conversation_id}">Написать гостю</a>` : ''}</div>
       <label class="field">Заметка для себя (гость не видит)<textarea id="note" maxlength="1000">${esc(b.internal_note)}</textarea></label><button class="btn ghost small" id="savenote" style="justify-self:start">Сохранить заметку</button>
-      <details class="more"><summary>История брони</summary><ul class="small">${b.history.map((h) => `<li>${esc(h.at.slice(0, 16).replace('T', ' '))}: ${esc(h.from || '—')} → ${esc(h.to)} ${h.note ? `(${esc(h.note)})` : ''}</li>`).join('')}</ul></details>
+      <details class="more" open><summary>История брони — что и когда происходило</summary>${historyHtml(b.history)}</details>
     </div>
     <aside class="book-panel card"><h2>Оплата</h2><table class="lines">${b.items.map((i) => `<tr class="${i.amount < 0 ? 'disc' : ''}"><td>${esc(i.label)}</td><td>${i.amount < 0 ? '−' : ''}${money(Math.abs(i.amount))}</td></tr>`).join('')}
       <tr class="total"><td>Аренда</td><td>${money(ps.total)}</td></tr><tr><td>Получено</td><td>${money(ps.paid)}</td></tr><tr><td><b>Осталось</b></td><td><b>${money(ps.remaining)}</b></td></tr>
@@ -358,6 +368,10 @@ export async function renderBooking(main, id) {
       ${b.payments.length ? `<h3 style="margin-top:12px">Платежи</h3><ul class="small" style="padding-left:16px">${b.payments.map((p) => `<li>${esc({ rental: 'Аренда', deposit: 'Залог', refund: 'Возврат', deposit_return: 'Возврат залога' }[p.kind])} ${money(p.amount)} · ${esc(p.method_label)} · ${esc({ requested: 'запрошено', succeeded: 'получено', failed: 'не прошло' }[p.status])}</li>`).join('')}</ul>` : ''}</aside></div>`;
 
   const reload = () => renderBooking(main, id);
+  const undo = $('#undo');
+  if (undo) undo.onclick = () => busy(undo, async () => {
+    try { await api.post(`/api/host/bookings/${id}/undo`); toast('Отметка отменена — бронь снова подтверждена'); reload(); } catch (err) { toast(err.message); }
+  });
   $$('[data-act]').forEach((btn) => { btn.onclick = () => {
     const a = btn.dataset.act;
     if (a === 'ready' || a === 'send_instructions') {

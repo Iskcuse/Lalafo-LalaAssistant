@@ -178,3 +178,46 @@ def test_safe_deal_problem_freezes_and_auto_release(guest, host, today):
     _at(today, 41, 16)  # прошло 24 часа после заезда, жалоб нет — деньги у хозяина
     guest.login("guest@demo.kg")
     assert guest.get(f"/api/bookings/{b2['id']}").json()["payout"]["state"] == "RELEASED"
+
+
+def test_host_can_undo_mark_within_15_minutes(guest, host, today):
+    b = _paid_booking(guest, host, today + D(13), nights=2)
+    _at(today, 13, 16)
+    r = host.post(f"/api/host/bookings/{b['id']}/check_in").json()
+    assert r["status"] == "CHECKED_IN" and r["undo"]["label"] == "Гость заселился"
+    r = host.post(f"/api/host/bookings/{b['id']}/undo").json()
+    assert r["status"] == "CONFIRMED" and r["undo"] is None
+    assert any("отменил отметку" in h["note"] for h in r["history"])  # всё видно в истории
+    host.post(f"/api/host/bookings/{b['id']}/check_in")
+    _at(today, 13, 17)  # прошёл час — отменять поздно
+    assert host.post(f"/api/host/bookings/{b['id']}/undo").status_code == 409
+    g = guest.get(f"/api/bookings/{b['id']}").json()
+    assert [h["to"] for h in g["history"]][-1] == "CHECKED_IN"  # гость тоже видит историю брони
+
+
+def test_support_resolves_dispute_from_admin(guest, host, today):
+    """Спор замораживает выплату; поддержка lalafo видит историю, оплаты и чат и решает: хозяину или гостю."""
+    from dataclasses import replace
+
+    from app import config
+    from app.routers import admin
+    b = _paid_booking(guest, host, today + D(13), nights=2)
+    _at(today, 13, 16)
+    assert guest.post(f"/api/bookings/{b['id']}/dispute", {"text": "квартира не как на фото"}).status_code == 200
+    assert guest.get(f"/api/bookings/{b['id']}").json()["payout"]["state"] == "FROZEN"
+    admin.settings = replace(config.settings, admin_token="t")
+    h = {"X-Admin-Token": "t"}
+    try:
+        d = guest.get("/api/admin/disputes", headers=h).json()
+        item = next(x for x in d["open"] if x["id"] == b["id"])
+        assert item["dispute"] == "квартира не как на фото" and item["paid"] > 0 and item["history"]
+        body = {"result": "guest", "comment": "фото не совпали"}
+        r = guest.c.post(f"/api/admin/disputes/{b['id']}/resolve", json=body,
+                         headers=h | {"X-Requested-With": "lala"})
+        assert r.status_code == 200 and r.json()["result"] == "guest"
+        g = guest.get(f"/api/bookings/{b['id']}").json()
+        assert g["payout"]["state"] == "REFUNDED" and g["dispute_result"] == "guest"
+        assert guest.c.post(f"/api/admin/disputes/{b['id']}/resolve", json={"result": "host"},
+                            headers=h | {"X-Requested-With": "lala"}).status_code == 409  # дважды не решить
+    finally:
+        admin.settings = config.settings
