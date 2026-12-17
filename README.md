@@ -27,7 +27,7 @@
 | Кто / почему / сколько стоит (20) | Гость в командировке и хозяин 1–3 квартир. 11 из 15 ждут ответа 30+ минут, 9 из 15 боятся предоплаты, хозяин тратит 30–60 минут в день на одни и те же вопросы | [EVIDENCE.md → Формула проблемы](docs/EVIDENCE.md#формула-проблемы) |
 | Решение подходит к проблеме (20) | Каждая боль → функция: долгий ответ → календарь с точной ценой и Lala AI; страх предоплаты → безопасная сделка; «свободно, а на деле занято» → один календарь на все каналы | [Решение](#решение) · [слайд 4](docs/presentation/Asman-Lala-pitch.pdf) |
 | Дешёвый тест (20) | 4 гипотезы проверены опросом за сутки, 3 подтвердились, 1 — сигнал; по итогам изменили продукт | [EVIDENCE.md → Дешёвый тест](docs/EVIDENCE.md#дешёвый-тест-и-результат) |
-| Прототип и защита (15) | Рабочее демо, 80 автотестов, CI, своя ML-модель (83% на новых фразах) | [демо](https://lala-booking.onrender.com) · [ML_REPORT.md](docs/ML_REPORT.md) · [тесты](backend/tests) |
+| Прототип и защита (15) | Рабочее демо, 81 автотест, CI, своя ML-модель (83% на новых фразах) | [демо](https://lala-booking.onrender.com) · [ML_REPORT.md](docs/ML_REPORT.md) · [тесты](backend/tests) |
 
 ### Команда
 | Роль | Участник | Что сделал |
@@ -40,7 +40,7 @@
 
 **Один календарь. Понятные цены. Безопасная сделка. Никаких двойных броней.**
 
-> **In English.** Lala adds daily-rental booking to lalafo listings in Kyrgyzstan: one calendar for all channels, exact price before booking, escrow-style safe deal, and Lala AI — our own ML intent model (30 intents, 83% on unseen phrases) that answers guests and hosts using live calendar data. Problem validated by a survey of 33 people (see `docs/EVIDENCE.md`). Understands Russian, Kyrgyz and English questions. Stack: FastAPI, PostgreSQL, vanilla JS; 80 integration tests, CI, deployed on Render.
+> **In English.** Lala adds daily-rental booking to lalafo listings in Kyrgyzstan: one calendar for all channels, exact price before booking, escrow-style safe deal, and Lala AI — our own ML intent model (30 intents, 83% on unseen phrases) that answers guests and hosts using live calendar data. Problem validated by a survey of 33 people (see `docs/EVIDENCE.md`). Understands Russian, Kyrgyz and English questions. Stack: FastAPI, PostgreSQL, vanilla JS; 81 integration tests, CI, deployed on Render.
 
 ## Проблема
 Чтобы снять квартиру на сутки, гость пишет и звонит нескольким хозяевам: свободно ли, сколько стоит, как платить. Хозяин отвечает на одни и те же вопросы, считает цену вручную и записывает брони из lalafo, со звонков и из WhatsApp в блокнот. Отсюда потерянное время, устаревшая занятость, двойные брони и ушедшие гости.
@@ -113,7 +113,7 @@ backend/
     ml/                своя модель Lala AI: dataset.py (фразы), model.py, train.py, intent_model.json
     seed.py            демо-данные (даты относительно сегодняшнего дня)
   alembic/             миграции
-  tests/               pytest: 80 интеграционных тестов
+  tests/               pytest: 81 интеграционный тест
   tests_e2e/           сценарий демо в браузере (Playwright)
 frontend/
   index.html, css/app.css, img/   иллюстрации — запасной вариант, если стоковые фото не загрузились

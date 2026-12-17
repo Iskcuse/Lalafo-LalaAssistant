@@ -342,3 +342,23 @@ def test_language_switch_and_other_languages(guest):
     assert "сом" in _ask(guest, "канча турат?", listing_id=1)  # в том же чате снова кыргызский
     assert _ask(guest, "how much per night?", listing_id=1).startswith("(I understood")
     assert "Kyrgyz and English only" not in _ask(guest, "сколько стоит?", listing_id=1)
+
+
+def test_admin_sees_all_questions(guest):
+    from dataclasses import replace
+
+    from app import config
+    from app.routers import admin
+    _ask(guest, "сколько стоит?")
+    _ask(guest, "сколько стоит?")
+    _ask(guest, "атоаоата")
+    old = admin.settings
+    admin.settings = replace(config.settings, admin_token="t")
+    try:
+        r = guest.get("/api/admin/questions", headers={"X-Admin-Token": "t"}).json()
+        texts = {x["text"]: x for x in r["items"]}
+        assert texts["сколько стоит?"]["count"] == 2 and texts["сколько стоит?"]["unknown"] is False
+        assert "атоаоата" in texts and r["stored"] >= 3
+        assert guest.get("/api/admin/questions").status_code in (401, 403)
+    finally:
+        admin.settings = old

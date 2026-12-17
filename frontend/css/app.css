@@ -618,3 +618,5 @@ main > h1:first-child { margin-top: 10px; }
 /* Карточки в поиске чуть ниже: на экране видно больше объявлений, листать легче */
 .lcard .ph { aspect-ratio: 16/10; }
 @media (min-width: 901px) { .lcard .lc-body { padding-bottom: 8px; } }
+/* Пульт: длинный список вопросов прокручивается внутри, на телефоне — по горизонтали */
+.train-wrap { max-height: 520px; overflow: auto; }

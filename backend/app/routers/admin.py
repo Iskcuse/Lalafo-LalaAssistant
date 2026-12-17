@@ -139,6 +139,27 @@ def unknown_questions(db: DB):
     return {"items": items[:50], "intents": RU, "learned": len(learned), "stored": total}
 
 
+@router.get("/questions")
+def all_questions(db: DB, limit: int = 300):
+    """Все сохранённые вопросы к Lala AI (только текст): команда проверяет, правильно ли модель их поняла.
+
+    Одинаковые вопросы собираются в одну строку с числом повторов. Ошибку исправляют той же кнопкой «Научить».
+    """
+    from ..ml.train import RU
+    from ..models import AiQuestion
+    rows = db.scalars(select(AiQuestion).order_by(AiQuestion.id.desc()).limit(min(max(limit, 1), 2000) * 3))
+    by_text: dict[str, dict] = {}
+    for m in rows:
+        key = m.text.strip().lower()
+        if key in by_text:
+            by_text[key]["count"] += 1
+            continue
+        by_text[key] = {"text": m.text, "guess": m.guess, "intent": m.intent, "confidence": m.confidence,
+                        "unknown": m.unknown, "count": 1, "at": m.created_at.isoformat() + "Z"}
+    items = list(by_text.values())[:limit]
+    return {"items": items, "intents": RU, "stored": db.scalar(select(func.count(AiQuestion.id))) or 0}
+
+
 class Skip(BaseModel):
     text: str = Field(min_length=1, max_length=600)
 

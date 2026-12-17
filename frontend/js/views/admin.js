@@ -45,12 +45,23 @@ export async function render(main) {
   loadTraining();
 }
 
+let trainMode = 'unknown'; // «Непонятые» или «Все вопросы»: во втором режиме видно, как модель поняла каждый вопрос
+
 function loadTraining() {
-  call('GET', '/api/admin/unknown-questions').then((r) => {
+  const url = trainMode === 'all' ? '/api/admin/questions' : '/api/admin/unknown-questions';
+  call('GET', url).then((r) => {
     const opts = Object.entries(r.intents).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
-    $('#unk').innerHTML = (r.learned ? `<p style="margin:0 0 8px">Уже выучено фраз: <b>${r.learned}</b></p>` : '') + (r.items.length
-      ? `<table class="lines train"><tr><th>Вопрос</th><th>Модель подумала</th><th>На самом деле</th><th></th></tr>${r.items.map((x, i) => `<tr><td>${esc(x.text)}</td><td>${esc(x.guess)}</td><td><select data-i="${i}"><option value="">— выберите —</option>${opts}</select></td><td class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn small" data-learn="${i}">Научить</button><button class="btn ghost small" data-skip="${i}" title="Убрать без обучения: мусор или личные данные">✕</button></td></tr>`).join('')}</table>`
-      : 'Пока всё понятно — непонятых вопросов нет.');
+    const tabs = `<div class="chip-row" style="margin:0 0 10px"><button class="chip${trainMode === 'unknown' ? ' on' : ''}" data-mode="unknown">Непонятые</button>
+      <button class="chip${trainMode === 'all' ? ' on' : ''}" data-mode="all">Все вопросы${r.stored ? ` (${r.stored})` : ''}</button></div>`;
+    const guess = (x) => (trainMode === 'all'
+      ? `${esc(x.guess)} <span class="muted small">· ${Math.round((x.confidence || 0) * 100)}%</span>${x.count > 1 ? ` <span class="tag">×${x.count}</span>` : ''}`
+      : esc(x.guess));
+    $('#unk').innerHTML = tabs + (r.learned ? `<p style="margin:0 0 8px">Уже выучено фраз: <b>${r.learned}</b></p>` : '')
+      + (trainMode === 'all' ? '<p class="small muted" style="margin:0 0 8px">Все вопросы посетителей, новые сверху. Если модель поняла неправильно — выберите верную тему и нажмите «Научить».</p>' : '')
+      + (r.items.length
+        ? `<div class="train-wrap"><table class="lines train"><tr><th>Вопрос</th><th>Модель подумала</th><th>${trainMode === 'all' ? 'Исправить на' : 'На самом деле'}</th><th></th></tr>${r.items.map((x, i) => `<tr><td>${esc(x.text)}</td><td>${guess(x)}</td><td><select data-i="${i}"><option value="">— выберите —</option>${opts}</select></td><td class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn small" data-learn="${i}">Научить</button>${trainMode === 'all' ? '' : `<button class="btn ghost small" data-skip="${i}" title="Убрать без обучения: мусор или личные данные">✕</button>`}</td></tr>`).join('')}</table></div>`
+        : (trainMode === 'all' ? 'Вопросов пока нет.' : 'Пока всё понятно — непонятых вопросов нет.'));
+    $$('[data-mode]').forEach((b) => { b.onclick = () => { trainMode = b.dataset.mode; loadTraining(); }; });
     $$('[data-learn]').forEach((b) => { b.onclick = () => busy(b, async () => {
       const i = b.dataset.learn; const intent = $(`select[data-i="${i}"]`).value;
       if (!intent) { toast('Выберите, что хотел человек'); return; }
