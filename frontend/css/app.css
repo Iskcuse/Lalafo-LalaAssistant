@@ -236,10 +236,10 @@ details.more[open] summary::after { content: "−"; }
 .mcal-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r); }
 .mcal { border-collapse: separate; border-spacing: 0; font-size: 12px; }
 .mcal th, .mcal td { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 0; }
-.mcal th { background: var(--bg-2); font-weight: 500; color: var(--muted); padding: 6px 2px; min-width: 44px; text-align: center; }
+.mcal th { background: var(--bg-2); font-weight: 500; color: var(--muted); padding: 6px 2px; min-width: 48px; text-align: center; }
 .mcal th.we { color: var(--ink); }
 .mcal .pname { position: sticky; left: 0; z-index: 2; background: #fff; min-width: 170px; max-width: 170px; padding: 8px 10px; text-align: left; font-size: 13px; }
-.mcal td button { width: 44px; height: 48px; border: 0; background: #fff; font-size: 11px; padding: 2px; line-height: 1.1; overflow: hidden; }
+.mcal td button { width: 48px; height: 48px; border: 0; background: #fff; font-size: 11px; padding: 2px; line-height: 1.1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mcal td button:hover { outline: 2px solid var(--green); outline-offset: -2px; }
 .mcal td.booked button, .mcal td.checked_in button { background: #2f9e6b; color: #fff; }
 .mcal td.pending button { background: #f4c25b; color: #4d3500; }
@@ -597,6 +597,7 @@ main > h1:first-child { margin-top: 10px; }
 .money-row:last-child { border-bottom: 0; }
 .money-row:hover { text-decoration: none; background: var(--bg-2); }
 .money-row small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.money-row > b { flex: none; white-space: nowrap; }
 @media (max-width: 760px) { .money-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .money-tile b { font-size: 18px; } }
 /* Подсказки-вопросы в окне Lala: полоса прокрутки не закрывает текст */
 .ai-chips { scrollbar-width: none; }
