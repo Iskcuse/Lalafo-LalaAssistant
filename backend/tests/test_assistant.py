@@ -334,3 +334,11 @@ def test_english_and_kyrgyz_questions(guest):
     assert "Залог" in _ask(guest, "deposit?", listing_id=1) or "залог" in _ask(guest, "deposit?", listing_id=1).lower()
     assert "сом" in _ask(guest, "канча турат?", listing_id=1)
     assert "Позвать хозяина" in _ask(guest, "ээсин чакыр")
+
+
+def test_language_switch_and_other_languages(guest):
+    assert "Kyrgyz and English only" in _ask(guest, "Merhaba, fiyat nedir?")
+    assert "Kyrgyz and English only" in _ask(guest, "这个多少钱？")
+    assert "сом" in _ask(guest, "канча турат?", listing_id=1)  # в том же чате снова кыргызский
+    assert _ask(guest, "how much per night?", listing_id=1).startswith("(I understood")
+    assert "Kyrgyz and English only" not in _ask(guest, "сколько стоит?", listing_id=1)

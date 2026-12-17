@@ -1169,6 +1169,15 @@ def answer(db: Session, user: User, text: str, listing: Listing | None, now: dat
     meta = {}
     if not reply:
         from . import lang
+        if lang.is_other_language(text):
+            # Другой язык — отвечаем по-английски и подсказываем три языка, которые Lala понимает.
+            reply = lang.OTHER_REPLY
+            if user.ai_training:
+                from ..models import AiQuestion
+                db.add(AiQuestion(text=text.strip()[:600], guess="другой язык", intent="other", confidence=0.0,
+                                  unknown=True))
+    if not reply:
+        from . import lang
         english = lang.is_english(text)
         original, text = text, lang.to_russian(text)  # английский и кыргызский → русский смысл для модели
         ent = understand(text, listing, now)

@@ -86,3 +86,26 @@ def to_russian(text: str) -> str:
 
 
 EN_NOTE = "(I understood your question. Answers are in Russian for now — prices and dates are below.)\n"
+
+
+_OTHER_SCRIPT = re.compile(r"[\u0600-\u06ff\u0590-\u05ff\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af\u0e00-\u0e7f"
+                           r"\u0900-\u097f\u0370-\u03ff\u10a0-\u10ff\u0530-\u058f]")
+# Латиница, но точно не английский: турецкий, немецкий, французский, испанский, узбекская и казахская латиница.
+_OTHER_LETTERS = re.compile(r"[çğışöüßàâéèêëîïôûùÿñáíóúãõąćęłńśźżčřšžő]")  # без re.I: иначе «i» совпадёт с «ı»
+_OTHER_WORDS = re.compile(r"\b(?:merhaba|nasıl|fiyat|hallo|wie|bonjour|combien|hola|cuánto|precio|qancha|salom|narxi|"
+                          r"bormi|qalaysiz|ich|und|est|ist|el|la|por)\b", re.I)
+
+
+def is_other_language(text: str) -> bool:
+    """Язык не русский, не кыргызский и не английский — отвечаем по-английски, что понимаем три языка."""
+    if _OTHER_SCRIPT.search(text):
+        return True
+    latin = len(re.findall(r"[a-zA-Z\u00c0-\u024f]", text))
+    cyr = len(re.findall(r"[а-яА-ЯёЁөүңӨҮҢ]", text))
+    return latin > 3 and latin > cyr and not is_english(text) and bool(
+        _OTHER_LETTERS.search(text.lower()) or _OTHER_WORDS.search(text))
+
+
+OTHER_REPLY = ("Sorry, I understand Russian, Kyrgyz and English only. Please write in one of them — for example: "
+               "\"How much per night?\" or \"Is it free this weekend?\"\n"
+               "Извините, я понимаю русский, кыргызский и английский.")
