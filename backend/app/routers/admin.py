@@ -9,7 +9,7 @@ import hmac
 import logging
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
@@ -158,6 +158,31 @@ def all_questions(db: DB, limit: int = 300):
                         "unknown": m.unknown, "count": 1, "at": m.created_at.isoformat() + "Z"}
     items = list(by_text.values())[:limit]
     return {"items": items, "intents": RU, "stored": db.scalar(select(func.count(AiQuestion.id))) or 0}
+
+
+@router.get("/questions.csv")
+def export_questions(db: DB):
+    """Все вопросы к Lala AI файлом CSV (UTF-8, открывается в Excel и Google Таблицах) — для разметки и дообучения.
+
+    Колонка correct_intent пустая: команда вписывает туда верную тему (ключ из intents), и файл идёт в dataset.py.
+    Только тексты вопросов — без имён, телефонов и id пользователей.
+    """
+    import csv
+    import io
+
+    from ..ml.train import RU
+    data = all_questions(db, limit=2000)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["text", "model_intent", "model_topic", "confidence", "count", "unknown", "last_at", "correct_intent"])
+    for x in data["items"]:
+        w.writerow([x["text"], x["intent"], RU.get(x["intent"], x["guess"]), round(float(x["confidence"] or 0), 3),
+                    x["count"], int(bool(x["unknown"])), x["at"], ""])
+    w.writerow([])
+    w.writerow(["# темы для correct_intent:"] + [f"{k} = {v}" for k, v in RU.items()])
+    name = f"lala-questions-{utcnow():%Y-%m-%d}.csv"
+    return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 class Skip(BaseModel):

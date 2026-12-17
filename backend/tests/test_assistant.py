@@ -362,3 +362,27 @@ def test_admin_sees_all_questions(guest):
         assert guest.get("/api/admin/questions").status_code in (401, 403)
     finally:
         admin.settings = old
+
+
+def test_questions_csv_export_and_label_import(guest, tmp_path):
+    import csv
+    import io
+    from dataclasses import replace
+
+    from app import config
+    from app.ml.import_labels import read_labels
+    from app.routers import admin
+    _ask(guest, "Xnj ns evttim?")
+    old = admin.settings
+    admin.settings = replace(config.settings, admin_token="t")
+    try:
+        r = guest.get("/api/admin/questions.csv", headers={"X-Admin-Token": "t"})
+        assert r.status_code == 200 and "text/csv" in r.headers["content-type"]
+        rows = list(csv.DictReader(io.StringIO(r.text.lstrip("\ufeff"))))
+        assert any(x["text"] == "Xnj ns evttim?" for x in rows) and "correct_intent" in rows[0]
+    finally:
+        admin.settings = old
+    f = tmp_path / "labels.csv"
+    f.write_text("text,correct_intent\nXnj ns evttim?,help\nмусор,skip\nсколько стоит,price\nчто-то,nope\n",
+                 encoding="utf-8")
+    assert read_labels(f) == {"help": ["xnj ns evttim?"]}  # «сколько стоит» уже есть, «nope» — нет такой темы

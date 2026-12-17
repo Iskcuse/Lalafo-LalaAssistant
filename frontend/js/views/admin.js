@@ -38,6 +38,8 @@ export async function render(main) {
       <h2 style="margin:0">Обучить Lala AI</h2>
       <p class="small" style="margin:0">Вопросы посетителей, которые модель не поняла или поняла неуверенно. Выберите, что хотел человек, и нажмите «Научить» — модель дообучится сразу, без деплоя. Личные данные (имена, телефоны) не размечайте.</p>
       <div id="unk" class="small muted">Загрузка…</div>
+      <div class="row" style="margin:10px 0"><button class="btn ghost small" id="export-q">⬇ Скачать все вопросы (CSV)</button>
+        <span class="small muted">Файл для разметки в Excel или для дообучения модели в коде: колонка correct_intent — верная тема.</span></div>
       <details><summary class="small">Перенести выученное в код (для коммита)</summary><div id="learned" class="small muted" style="margin-top:8px"></div></details>
     </div>
     <button class="btn ghost small" id="reload" style="justify-self:start">Обновить цифры</button>
@@ -80,6 +82,15 @@ function loadTraining() {
       ? `<p style="margin:0 0 6px">Скопируйте и вставьте в конец <code>backend/app/ml/dataset.py</code>, затем <code>python -m app.ml.train</code> и коммит — так выученное попадёт в модель для всех.</p><textarea readonly rows="6" style="width:100%;font-family:monospace;font-size:12px">${esc(r.dataset_snippet)}</textarea>`
       : 'Пока ничего не выучено.';
   }).catch(() => {});
+  $('#export-q').onclick = () => busy($('#export-q'), async () => {
+    try {
+      const res = await fetch('/api/admin/questions.csv', { headers: { 'X-Admin-Token': getCode(), 'X-Requested-With': 'lala' } });
+      if (!res.ok) throw new Error('Не удалось скачать: проверьте код пульта');
+      const url = URL.createObjectURL(await res.blob());
+      const a = Object.assign(document.createElement('a'), { href: url, download: `lala-questions-${new Date().toISOString().slice(0, 10)}.csv` });
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) { toast(err.message); }
+  });
   $('#out').onclick = () => { sessionStorage.removeItem(KEY); render(main); };
   $('#reload').onclick = () => render(main);
   $('#free').onclick = () => busy($('#free'), async () => {
