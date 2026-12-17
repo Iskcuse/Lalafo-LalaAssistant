@@ -20,7 +20,7 @@ _KY_WORDS = re.compile(
     r"эмне|үчүн|учун|жана|абдан|жакшы|түн|киши|ээси|төлө\w*|толо\w*|жокко|дарек|эреже\w*|издеп|тапчы|"
     r"чейин|кийин|мурун|азыр|жардам|сураныч|түшүнбөй|түшүндүм|макул|ээси\w*|чакыр\w*|барам|барсам|тап|тапчы|бер|"
     r"кимсиң|кимсиз|сенин|мага|сага|үй|уй|жок|бар|болот|болобу|кантсе|эмнеге|канчага|канчадан|орусча|кыргызча|"
-    r"тушунбойм|тушундум|брондо\w*|броным|ачкыч\w*|төлөйм|толойм|кайтар\w*|жокко)\b", re.I)
+    r"тушунбойм|тушундум|брондо\w*|броным|ачкыч\w*|төлөйм|толойм|кайтар\w*|жокко|сени|сен|мен|ким|жасады)\b", re.I)
 _EN_WORDS = re.compile(r"\b(?:the|is|are|how|what|where|when|can|you|need|for|please|night|nights|price|my|i|do|"
                        r"does|it|any|free|book|booking|flat|apartment|hello|hi|thanks|thank|pay|host|cancel|ok|"
                        r"okay|who|why|which|there|have|want|get|to|from)\b", re.I)
@@ -141,6 +141,28 @@ TABLE: dict[str, tuple[str, str]] = {
     "Подскажу дорогу по Кыргызстану: спросите, например, «как доехать до Чолпон-Аты?», «далеко ли от Ошского базара до аэропорта?» или откройте объявление и спросите «что рядом?».":
         ("I can help with routes in Kyrgyzstan: ask e.g. «how to get to Cholpon-Ata?», «how far is it from Osh Bazaar to the airport?» or open a listing and ask «what's nearby?».",
          "Кыргызстан боюнча жол көрсөтөм: мисалы, «Чолпон-Атага кантип барам?», «Ош базарынан аэропортко алыспы?» деп сураңыз же жарнаманы ачып «жакын жерде эмне бар?» деп сураңыз."),
+    # бронь, комиссия, о помощнике (вопросы жюри)
+    'Как устроена бронь:\n1. Выбираете ночи в календаре — сумма со скидками и залогом видна сразу.\n2. Отправляете заявку — даты держатся за вами 30 минут, пока хозяин отвечает; другой гость их не займёт.\n3. Если двое нажмут одновременно, сервер пропустит только одного, а второму сразу предложит другие даты — одну ночь нельзя продать дважды.\n4. Хозяин не ответил за 30 минут — заявка снимается, даты освобождаются, деньги не списываются. Некоторые хозяева включают мгновенное подтверждение — тогда бронь подтверждается сразу.':
+        ("How booking works:\n1. Pick nights in the calendar — the total with discounts and deposit shows right away.\n2. Send a request — the dates are held for you for 30 minutes while the host answers; no other guest can take them.\n3. If two people tap at the same moment, the server lets only one through and instantly offers the other different dates — one night can't be sold twice.\n4. The host didn't answer in 30 minutes — the request is withdrawn, the dates free up, no money is charged. Some hosts turn on instant confirmation — then the booking is confirmed right away.",
+         'Брон кантип иштейт:\n1. Календардан түндөрдү тандайсыз — арзандатуу жана күрөө менен сумма дароо көрүнөт.\n2. Өтүнмө жөнөтөсүз — үй ээси жооп бергенче даталар 30 мүнөт сизге кармалат; башка конок аларды ээлей албайт.\n3. Эки адам бир убакта басса, сервер бирөөнү гана өткөрөт, экинчисине дароо башка даталарды сунуштайт — бир түндү эки жолу сатууга болбойт.\n4. Үй ээси 30 мүнөттө жооп бербесе — өтүнмө алынат, даталар бошойт, акча алынбайт. Кээ бир үй ээлери дароо ырастоону күйгүзүшөт — анда брон ошол замат ырасталат.'),
+    'Итоговая сумма видна до заявки: ночи, скидки, доплата за гостей и сборы хозяина, если они есть. Залог — отдельно и возвращается при выезде. Скрытых доплат нет, а комиссию lalafo в прототипе не берёт. Как lalafo будет зарабатывать (подписка для хозяев, продвижение, комиссия за бронь) — пока гипотезы, мы их ещё не проверяли.':
+        ("The total is visible before the request: nights, discounts, extra guests and the host's fees if any. The deposit is separate and returned at check-out. No hidden charges, and lalafo takes no commission in the prototype. How lalafo will earn (a host subscription, promotion, a booking fee) is still a hypothesis we haven't tested yet.",
+         'Жалпы сумма өтүнмөгө чейин көрүнөт: түндөр, арзандатуулар, кошумча коноктор жана үй ээсинин төлөмдөрү болсо. Күрөө өзүнчө жана чыкканда кайтарылат. Жашыруун төлөмдөр жок, прототипте lalafo комиссия албайт. lalafo кантип киреше табары (үй ээлерине жазылуу, жылдыруу, брон үчүн комиссия) — азырынча гипотеза, биз аны текшере элекпиз.'),
+    'Я Lala AI — помощник посуточной аренды на lalafo. Меня сделала команда Asman (Ала-Тоо университет) на Hack Bishkek 2026. Вопрос понимаю своей ML-моделью':
+        ("I'm Lala AI — the daily-rental assistant on lalafo. Team Asman (Ala-Too University) built me at Hack Bishkek 2026. I understand questions with our own ML model",
+         "Мен Lala AI — lalafo'догу күнүмдүк ижаранын жардамчысымын. Мени Hack Bishkek 2026да Asman командасы (Ала-Тоо университети) жасады. Суроону өзүбүздүн ML-моделибиз менен түшүнөм"),
+    ' фраз, ':
+        (' phrases, ',
+         ' фраза, '),
+    ' тем, точность ':
+        (' topics, accuracy ',
+         ' тема, тактыгы '),
+    '% на фразах, которых модель не видела':
+        ('% on phrases the model never saw',
+         '% — модель көрбөгөн фразаларда'),
+    '; понимаю русский, кыргызский и английский. Даты, цены и брони беру прямо из календаря — поэтому не выдумываю. Чего не понимаю — честно говорю, а команда дообучает меня на таких вопросах. Может, подберём жильё?':
+        ("; I understand Russian, Kyrgyz and English. I take dates, prices and bookings straight from the calendar — so I don't make things up. What I don't understand, I say so honestly, and the team trains me on those questions. Shall we find a place?",
+         '; орусча, кыргызча жана англисче түшүнөм. Даталарды, бааларды жана брондорду түз календардан алам — ошондуктан ойдон чыгарбайм. Түшүнбөгөнүмдү ачык айтам, команда мени ушундай суроолорго кайра үйрөтөт. Үй тандайлыбы?'),
     # оплата, спор, поддержка
     'Как оплатить безопасно:\n1. Отправьте заявку — хозяин ответит за 30 минут.\n2. После подтверждения хозяин нажмёт «Запросить оплату» — в брони и в чате появится кнопка «Оплатить» (QR, MBANK, О!Деньги, VISA). Это и есть предоплата: вся сумма аренды; залог хозяин просит вместе с ней или берёт при заселении.\n3. Деньги держит lalafo и переводит хозяину через 24 часа после заезда. Всё в порядке — можно перевести раньше кнопкой «Всё в порядке — перевести хозяину».\n4. Жильё не такое или вас не пустили — в брони «Проблема с жильём»: выплата замораживается, спор решает поддержка lalafo.\n⚠️ Не переводите хозяину на карту или по номеру телефона и никому не сообщайте данные карты и коды из SMS — lalafo их никогда не спрашивает.':
         ("How to pay safely:\n1. Send a request — the host answers within 30 minutes.\n2. After confirming, the host taps «Запросить оплату» (Request payment) — the «Оплатить» (Pay) button appears in the booking and in the chat (QR, MBANK, O!Dengi, VISA). That's the prepayment: the full rent; the host asks for the deposit together with it or takes it at check-in.\n3. lalafo holds the money and sends it to the host 24 hours after check-in. If all is fine, you can release it earlier with «Всё в порядке — перевести хозяину» (All good — pay the host).\n4. The place isn't as described or you weren't let in — tap «Проблема с жильём» (Problem with the place) in the booking: the payout is frozen and lalafo support resolves the dispute.\n⚠️ Don't transfer to the host's card or phone number, and never share card details or SMS codes — lalafo never asks for them.",

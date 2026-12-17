@@ -43,6 +43,10 @@ EN = [
     (r"asanbay|asanbai", "асанбай"), (r"bishkek", "бишкек"), (r"talas", "талас"), (r"jalal[\s-]?abad", "джалал-абад"),
     (r"(?:what'?s|what is) (?:near|nearby|around)|nearby", "что рядом"),
     (r"lake", "озеро"),
+    (r"how do you work|how were you (?:made|trained)|are you chatgpt|who (?:made|created|built) you|how accurate|"
+     r"are you (?:a )?real ai", "как ты устроен"),
+    (r"how does booking work|double booking|at the same time|book at once", "что если двое забронируют одновременно"),
+    (r"\bfees?\b|commission|hidden (?:fees|costs|charges)|make money", "есть комиссия"),
     (r"who are you|are you (?:a )?(?:bot|ai)", "кто ты"),
     (r"wi-?fi|internet", "есть вайфай"), (r"parking|park (?:my|the) car", "есть парковка"),
     (r"\bpets?\b|\bdogs?\b|\bcats?\b", "можно с собакой"), (r"\bkids?\b|children|\bbaby\b|\bchild\b", "можно с детьми"),

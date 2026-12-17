@@ -35,7 +35,8 @@ RU = {"greet": "приветствие", "help": "что умеешь", "thanks"
       "refund": "возврат денег", "review": "отзывы", "account": "вход и аккаунт", "become_host": "хочу сдавать",
       "support": "поддержка", "hourly": "почасово и днём", "long_stay": "на месяц и дольше",
       "safety": "безопасность и доверие", "transfer": "трансфер", "cleaning": "уборка и бельё",
-      "language": "языки", "smalltalk": "эмоции и болтовня"}
+      "language": "языки", "smalltalk": "эмоции и болтовня",
+      "booking_how": "как устроена бронь", "fees": "комиссия и итоговая цена"}
 
 
 def split() -> tuple[list, list]:
