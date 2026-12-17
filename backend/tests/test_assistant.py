@@ -308,3 +308,11 @@ def test_chat_answered_by_lala_and_chat_badge(guest, host, today):
     assert host.get("/api/notifications").json()["chat_unread"] == 1
     host.get(f"/api/conversations/{conv}")
     assert host.get("/api/notifications").json()["chat_unread"] == 0
+
+
+def test_problem_and_change_booking(guest, today):
+    from conftest import D, booking_body
+    b = guest.post("/api/listings/1/bookings", booking_body(today + D(13))).json()
+    r = _ask(guest, "хозяин не пустил в квартиру, что делать?")
+    assert "Проблема с жильём" in r and f"#/booking/{b['id']}" in r
+    assert "Перенести или продлить" in _ask(guest, "можно продлить ещё на ночь?")

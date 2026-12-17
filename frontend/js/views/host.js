@@ -3,9 +3,9 @@ import { api, qs } from '../api.js';
 import { $, $$, WD, addDays, busy, dayOf, diffDays, esc, fmtDay, fmtDayShort, hhmm, modal, money, payTag, plural, priceLines, safeDealHtml, statusTag, stateView, toDate, toIso, toast, DEP_RU, SOURCE_RU } from '../ui.js';
 import { session } from '../session.js';
 
-function nav(active) {
+function nav(active, sub = '') {
   const items = [['#/host', '📊', 'Обзор'], ['#/host/calendar', '📅', 'Календарь'], ['#/host/bookings', '🧾', 'Бронирования'], ['#/host/money', '💰', 'Деньги'], ['#/host/properties', '🏠', 'Мои объекты'], ['#/host/reviews', '⭐', 'Отзывы']];
-  return `<h1>Кабинет хозяина</h1><nav class="host-nav" aria-label="Кабинет хозяина">${items.map(([h, i, l]) => `<a href="${h}" class="${h === active ? 'on' : ''}"><span aria-hidden="true">${i}</span>${l}</a>`).join('')}
+  return `<h1>Кабинет хозяина</h1><nav class="host-nav" aria-label="Кабинет хозяина">${items.map(([h, i, l]) => `<a href="${h}" class="${h === active ? 'on' : ''}"><span aria-hidden="true">${i}</span>${l}</a>${h === active ? sub : ''}`).join('')}
     <a href="#/host/calendar?add=1" class="host-cta">+ Бронь со звонка</a></nav>`;
 }
 
@@ -296,13 +296,17 @@ export async function renderBookings(main) {
   const status = params.has('status') ? params.get('status') : 'active';
   const q = params.get('q') || '';
   const items = await api.get(`/api/host/bookings${qs({ status, q })}`);
-  main.innerHTML = nav('#/host/bookings') + `
-    <div class="row between" style="margin-bottom:10px"><div class="chip-row" role="tablist" aria-label="Статус брони">${FILTERS.map(([k, l]) => `<a role="tab" href="#/host/bookings?${new URLSearchParams({ status: k, q })}" class="chip ${k === status ? 'on' : ''}">${l}</a>`).join('')}</div>
+  // Фильтр статусов: на компьютере — в меню слева под «Бронированиями», на телефоне — чипами над списком.
+  const sub = `<div class="host-sub" aria-label="Статус брони">${FILTERS.map(([k, l]) => `<a href="#/host/bookings?${new URLSearchParams({ status: k, q })}" class="${k === status ? 'on' : ''}">${l}</a>`).join('')}</div>`;
+  main.innerHTML = nav('#/host/bookings', sub) + `
+    <div class="row between" style="margin-bottom:10px"><div class="chip-row bk-filter" role="tablist" aria-label="Статус брони">${FILTERS.map(([k, l]) => `<a role="tab" href="#/host/bookings?${new URLSearchParams({ status: k, q })}" class="chip ${k === status ? 'on' : ''}">${l}</a>`).join('')}</div>
       <form id="sf" class="row"><input name="q" value="${esc(q)}" placeholder="Имя, телефон или номер брони" aria-label="Поиск броней"><button class="btn ghost">Найти</button></form></div>
     <div class="blist">${items.length ? items.map((b) => `<a class="card bcard" href="#/host/bookings/${b.id}"><img src="${esc(b.property.photo)}" alt="">
-      <div><b>${esc(b.guest_name || 'Без имени')}</b> <span class="muted small">· ${esc(b.property.name)}</span><div class="small muted">${esc(b.when)} · ${esc(b.format_label)} · ${b.guests} гост. · ${esc(SOURCE_RU[b.source])}</div>
-      <div class="row small" style="margin-top:4px">${statusTag(b)} ${payTag(b.payment_status)} <span class="muted">${esc(b.code)}</span></div></div>
-      <div style="text-align:right"><b>${money(b.total)}</b>${b.status === 'PENDING' ? `<div class="small" style="color:var(--amber)">ответить до ${hhmm(b.expires_at)}</div>` : ''}</div></a>`).join('') : stateView('Броней нет', q ? 'Попробуйте другой запрос' : '')}</div>`;
+      <div class="bc-body"><div class="bc-top"><b>${esc(b.guest_name || 'Без имени')}</b><b class="bc-sum">${money(b.total)}</b></div>
+      <div class="small muted">${esc(b.property.name)} · ${esc(SOURCE_RU[b.source])}</div>
+      <div class="small">${esc(b.when)} · ${esc(b.format_label)} · ${b.guests} гост.</div>
+      <div class="row small" style="margin-top:6px">${statusTag(b)} ${payTag(b.payment_status)} <span class="muted">${esc(b.code)}</span></div>
+      ${b.status === 'PENDING' ? `<div class="small" style="color:var(--amber);margin-top:4px">Ответить до ${hhmm(b.expires_at)}</div>` : ''}</div></a>`).join('') : stateView('Броней нет', q ? 'Попробуйте другой запрос' : '')}</div>`;
   $('#sf').onsubmit = (e) => { e.preventDefault(); location.hash = `#/host/bookings?${new URLSearchParams({ status, q: e.target.q.value })}`; };
 }
 

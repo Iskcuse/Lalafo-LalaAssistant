@@ -612,7 +612,8 @@ INTENT_RU = {"greet": "приветствие", "help": "что умеешь", "
              "address": "адрес", "deposit": "залог", "cancel": "отмена и перенос", "discount": "скидки",
              "my_bookings": "мои брони", "watch": "следить за датами", "payment": "оплата",
              "human": "позвать хозяина", "host_today": "сводка хозяина", "host_requests": "заявки хозяина",
-             "host_money": "деньги хозяина", "host_guests": "гости хозяина", "host_howto": "как сделать в кабинете", "how_calendar": "как пользоваться календарём",
+             "host_money": "деньги хозяина", "host_guests": "гости хозяина", "host_howto": "как сделать в кабинете",
+             "problem": "проблема с жильём", "change_booking": "перенос и продление", "how_calendar": "как пользоваться календарём",
              "about_ai": "о помощнике", "complaint_ai": "недоволен помощником", "privacy": "обучение и данные", "listing_info": "об этом жилье", "secrets": "секреты", "offtopic": "не про аренду", "gibberish": "случайный набор",
              "other": "не понял"}
 HELLO = ("Привет! Я Lala AI. Подберу свободное жильё на ваши даты, проверю объявление, расскажу правила, залог и "
@@ -631,6 +632,8 @@ _MATH = re.compile(r"(синус|косинус|тангенс|логарифм|
                    r"сколько будет)", re.I)
 _BUDGET = re.compile(r"(?:до|за|по цене|цене|около|не дороже|максимум|бюджет|в пределах)\s*(\d[\d\s]{2,6})|"
                      r"(\d[\d\s]{0,6})\s*(?:сом|с\b|kgs)", re.I)
+_PROBLEM = re.compile(r"мошен|обман|кинул|кинут|не пуст|не засел|не заселя|не как на фото|открыть спор|\bспор\b|"
+                      r"перевести на карту|(?:требует|просит) доплат|грязн|тарака", re.I)
 _HOST_ACT = re.compile(r"закры\w*\s+(?:\w+\s+)?(?:дат|дн|ноч|календар|квартир|на ремонт)|заблок|со звонка|по звонку|"
                        r"позвонил|звонил|записать гост|бронь вручную|отметить (?:заезд|итог|что гость)|пометить заезд|"
                        r"ответить на (?:\w+\s+)?отзыв|вернуть (?:гостю )?залог|(?:выключ|отключ)\w* (?:бот|ии|lala|лал)", re.I)
@@ -690,6 +693,20 @@ def _help_text(db: Session, user: User, listing: Listing | None) -> str:
             "• объяснить оплату, залог и отмену\n"
             "• следить за датами и написать, если освободятся или их займут\n"
             "Хозяевам: сводка «что у меня сегодня?» — заявки, заезды, брони без итога — и подсказки по каждому событию.")
+
+
+def guest_case_answer(db: Session, user: User, intent: str, now: datetime) -> str:
+    """Проблема на заезде или изменение брони: что нажать и в какой брони — по ближайшей брони гостя."""
+    active = [b for b in tool_my_bookings(db, user, now, {})["bookings"]
+              if b["status"] in ("Подтверждена", "Гость заселился", "Ждёт ответа хозяина")]
+    link = f" Ваша бронь: «{active[0]['name']}», {active[0]['when']} #/booking/{active[0]['booking_id']}" if active else ""
+    if intent == "problem":
+        return ("Спокойно, деньги защищены: при оплате через lalafo они не у хозяина, а у lalafo до заезда и ещё 24 часа. "
+                "Если вас не пустили или жильё не такое — откройте бронь и нажмите «Проблема с жильём»: выплата "
+                "хозяину замораживается, деньги вернутся. Не переводите хозяину доплату на карту и не сообщайте коды "
+                "из SMS." + link)
+    return ("Перенести или продлить: откройте бронь → «Перенести или продлить», выберите новые даты — увидите новую "
+            "цену. Хозяин подтвердит изменение, а пока он не согласился, бронь остаётся прежней." + link)
 
 
 def _is_host(db: Session, user: User) -> bool:
@@ -838,6 +855,10 @@ def understand(text: str, listing: Listing | None, now: datetime) -> dict:
     if _MATH.search(q) and not parsed.found:
         ent["intent"] = "offtopic"
         return ent
+    # Проблема на заезде — важнее любой другой темы: сразу говорим про защиту денег и спор.
+    if _PROBLEM.search(q) and intent not in ("secrets", "offtopic", "complaint_ai"):
+        ent["intent"] = "problem"
+        return ent
     # Действия в кабинете хозяина: «как закрыть даты», «гость позвонил» — это не календарь гостя.
     if _HOST_ACT.search(q) and intent not in ("secrets", "offtopic"):
         ent["intent"] = "host_howto"
@@ -968,6 +989,8 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
     if intent == "thanks":
         return random.choice(["Пожалуйста! Если даты, которые вы смотрели, займут или освободят — я напишу сам.",
                               "Рада помочь! Нужно что-то ещё — пишите.", "Всегда пожалуйста. Хорошей поездки!"])
+    if intent in ("problem", "change_booking"):
+        return guest_case_answer(db, user, intent, now)
     if intent in HOST_INTENTS:
         if _is_host(db, user) or intent == "host_howto":
             return host_answer(db, user, intent, text, now)
