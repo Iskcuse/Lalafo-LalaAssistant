@@ -35,6 +35,7 @@ button { cursor: pointer; }
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+#sf input { flex: 1 1 180px; }
 .between { justify-content: space-between; }
 .stack > * + * { margin-top: 12px; }
 .grow { flex: 1; }
