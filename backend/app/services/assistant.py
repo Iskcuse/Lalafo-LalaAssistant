@@ -620,7 +620,8 @@ INTENT_RU = {"greet": "приветствие", "help": "что умеешь", "
              "my_bookings": "мои брони", "watch": "следить за датами", "payment": "оплата",
              "human": "позвать хозяина", "host_today": "сводка хозяина", "host_requests": "заявки хозяина",
              "host_money": "деньги хозяина", "host_guests": "гости хозяина", "host_howto": "как сделать в кабинете",
-             "problem": "проблема с жильём", "change_booking": "перенос и продление", "geo": "дорога и карта", "how_calendar": "как пользоваться календарём",
+             "problem": "проблема с жильём", "change_booking": "перенос и продление", "geo": "дорога и карта",
+             "ack": "согласие, «ок»", "how_calendar": "как пользоваться календарём",
              "about_ai": "о помощнике", "complaint_ai": "недоволен помощником", "privacy": "обучение и данные", "listing_info": "об этом жилье", "secrets": "секреты", "offtopic": "не про аренду", "gibberish": "случайный набор",
              "other": "не понял"}
 HELLO = ("Привет! Я Lala AI. Подберу свободное жильё на ваши даты, проверю объявление, расскажу правила, залог и "
@@ -1007,6 +1008,9 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
         return random.choice(GREETS)
     if intent == "help":
         return _help_text(db, user, listing)
+    if intent == "ack":
+        return random.choice(["Отлично! Если появится вопрос — я здесь.", "Договорились. Нужна помощь — пишите.",
+                              "Хорошо! Если даты, которые вы смотрели, займут или освободят — я напишу сам."])
     if intent == "thanks":
         return random.choice(["Пожалуйста! Если даты, которые вы смотрели, займут или освободят — я напишу сам.",
                               "Рада помочь! Нужно что-то ещё — пишите.", "Всегда пожалуйста. Хорошей поездки!"])
@@ -1188,7 +1192,7 @@ def answer(db: Session, user: User, text: str, listing: Listing | None, now: dat
             seen = []
             for part in parts[:3]:
                 e = understand(part, listing, now)
-                if e["intent"] not in ("other", "gibberish", "greet", "thanks") and e["intent"] not in [x[0] for x in seen]:
+                if e["intent"] not in ("other", "gibberish", "greet", "thanks", "ack") and e["intent"] not in [x[0] for x in seen]:
                     seen.append((e["intent"], part, e))
             if len(seen) >= 2:
                 reply = "\n\n".join(basic_answer(db, user, p, listing, now, e) for _, p, e in seen[:2])

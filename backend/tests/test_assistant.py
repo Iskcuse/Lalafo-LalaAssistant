@@ -386,3 +386,11 @@ def test_questions_csv_export_and_label_import(guest, tmp_path):
     f.write_text("text,correct_intent\nXnj ns evttim?,help\nмусор,skip\nсколько стоит,price\nчто-то,nope\n",
                  encoding="utf-8")
     assert read_labels(f) == {"help": ["xnj ns evttim?"]}  # «сколько стоит» уже есть, «nope» — нет такой темы
+
+
+def test_ack_is_its_own_topic(guest):
+    for q in ("Окок", "понял", "ага"):
+        r = _ask(guest, q)
+        assert "Не понял" not in r and "Пожалуйста" not in r
+    r = _ask(guest, "спасибо")
+    assert "ожалуйста" in r or "Рада" in r
