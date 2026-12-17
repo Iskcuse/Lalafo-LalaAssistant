@@ -45,12 +45,14 @@ export async function render(main) {
       <div id="unk" class="small muted">Загрузка…</div>
       <div class="row" style="margin:10px 0"><button class="btn ghost small" id="export-q">⬇ Скачать все вопросы (CSV)</button>
         <span class="small muted">Файл для разметки в Excel или для дообучения модели в коде: колонка correct_intent — верная тема.</span></div>
+      <details><summary class="small">Предложенные новые темы</summary><div id="proposed" style="margin-top:8px"></div></details>
       <details><summary class="small">Перенести выученное в код (для коммита)</summary><div id="learned" class="small muted" style="margin-top:8px"></div></details>
     </div>
     <button class="btn ghost small" id="reload" style="justify-self:start">Обновить цифры</button>
   </div>`;
   loadTraining();
   loadDisputes();
+  loadProposed();
 }
 
 function disputeCard(d, open) {
@@ -64,6 +66,32 @@ function disputeCard(d, open) {
     <details><summary>Переписка в чате (${d.chat.length})</summary><ul class="small">${d.chat.map((m) => `<li><b>${esc(m.who)}</b> ${day(m.at)}: ${esc(m.text)}</li>`).join('') || '<li>Чата нет</li>'}</ul></details>
     ${open ? `<label class="field" style="margin-top:8px">Комментарий для гостя и хозяина<input data-cmt="${d.id}" maxlength="300" placeholder="Например: фото в чате подтверждают, что квартира не как в объявлении"></label>
       <div class="row" style="margin-top:6px"><button class="btn" data-res="${d.id}" data-r="guest">Вернуть деньги гостю</button><button class="btn ghost" data-res="${d.id}" data-r="host">Выплатить хозяину</button></div>` : ''}</div>`;
+}
+
+// Вопрос не подходит ни к одной теме — команда предлагает новую. Такие вопросы копятся в «Предложенных темах»:
+// когда примеров достаточно, разработчик добавляет тему и ответ в код (dataset.py + assistant.py).
+function proposeTopic(text) {
+  modal(`<h2>Новая тема</h2><p class="small">Вопрос: «${esc(text)}»</p>
+    <label class="field">Как назвать тему<input id="topic" maxlength="34" placeholder="Например: еда рядом, эмоции, погода"></label>
+    <div class="row" style="margin-top:10px"><button class="btn" id="tgo">Сохранить</button><button class="btn ghost" data-close>Назад</button></div>`,
+  { onOpen: (sh, close) => { $('#tgo', sh).onclick = () => busy($('#tgo', sh), async () => {
+    const topic = $('#topic', sh).value.trim();
+    if (topic.length < 2) { toast('Напишите название темы'); return; }
+    try {
+      await api.raw('POST', '/api/admin/propose-topic', { text, topic }, { 'X-Admin-Token': getCode() });
+      close(); toast(`Сохранено в «Предложенные темы»: ${topic}`); loadTraining();
+    } catch (err) { toast(err.message); }
+  }); } });
+}
+
+function loadProposed() {
+  call('GET', '/api/admin/proposed-topics').then((r) => {
+    const el = $('#proposed');
+    if (!el) return;
+    el.innerHTML = r.items.length
+      ? `<p class="small muted" style="margin:0 0 6px">Вопросы, для которых команда предложила новую тему. Когда примеров 10+, тему добавляют в модель и пишут для неё ответ.</p>${r.items.map((x) => `<div class="card" style="margin-top:6px"><b>${esc(x.topic)}</b> <span class="tag">${x.count}</span><div class="small muted">${x.examples.map((e) => `«${esc(e)}»`).join(', ')}</div></div>`).join('')}`
+      : '<p class="small muted" style="margin:0">Пока нет. В списке вопросов выберите «＋ Новая тема…», если вопрос не подходит ни к одной теме.</p>';
+  }).catch(() => {});
 }
 
 function loadDisputes() {
@@ -87,7 +115,8 @@ let trainMode = 'unknown'; // «Непонятые» или «Все вопро�
 function loadTraining() {
   const url = trainMode === 'all' ? '/api/admin/questions' : '/api/admin/unknown-questions';
   call('GET', url).then((r) => {
-    const opts = Object.entries(r.intents).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+    const opts = Object.entries(r.intents).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')
+      + '<option value="__new">＋ Новая тема…</option>';
     const tabs = `<div class="chip-row" style="margin:0 0 10px"><button class="chip${trainMode === 'unknown' ? ' on' : ''}" data-mode="unknown">Непонятые</button>
       <button class="chip${trainMode === 'all' ? ' on' : ''}" data-mode="all">Все вопросы${r.stored ? ` (${r.stored})` : ''}</button></div>`;
     const guess = (x) => (trainMode === 'all'
@@ -102,6 +131,7 @@ function loadTraining() {
     $$('[data-learn]').forEach((b) => { b.onclick = () => busy(b, async () => {
       const i = b.dataset.learn; const intent = $(`select[data-i="${i}"]`).value;
       if (!intent) { toast('Выберите, что хотел человек'); return; }
+      if (intent === '__new') { proposeTopic(r.items[i].text); return; }
       try {
         const res = await api.raw('POST', '/api/admin/learn', { text: r.items[i].text, intent }, { 'X-Admin-Token': getCode() });
         toast(`Выучено. Теперь модель понимает это как «${r.intents[res.now] || res.now}» · ${Math.round(res.confidence * 100)}%`);

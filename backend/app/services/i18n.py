@@ -81,6 +81,12 @@ TABLE: dict[str, tuple[str, str]] = {
     "Расскажите, что случилось: с бронью, оплатой или хозяином? Если нужен человек — откройте чат брони и нажмите «Позвать хозяина».":
         ("Tell me what happened: with the booking, the payment or the host? If you need a person, open the booking chat and tap «Позвать хозяина» (Call the host).",
          "Эмне болгонун айтыңыз: брондо, төлөмдө же үй ээсиндеби? Адам керек болсо — брондун чатын ачып, «Позвать хозяина» баскычын басыңыз."),
+    "Я тут 🙂 Устали искать? Напишите даты и район — подберу сам.":
+        ("I'm here 🙂 Tired of searching? Send me the dates and area — I'll find a place myself.", "Мен бул жердемин 🙂 Издеп чарчадыңызбы? Даталарды жана районду жазыңыз — өзүм табам."),
+    "Понимаю! Если нужна помощь с жильём — я рядом: даты, цены, дорога, оплата.":
+        ("Got it! If you need help with a place — I'm here: dates, prices, directions, payment.", "Түшүнөм! Үй боюнча жардам керек болсо — мен жанымда: даталар, баалар, жол, төлөм."),
+    "😊 Давайте я сделаю скучную часть: скажите, когда и куда, — найду свободное.":
+        ("😊 Let me do the boring part: tell me when and where — I'll find what's free.", "😊 Кызыксыз бөлүгүн мага калтырыңыз: качан жана кайда экенин айтыңыз — бош үй табам."),
     # что умеешь
     "Вот что я умею:\n• найти свободное — «квартира в центре с 20 по 22, до 3000»\n• показать ваши брони и что с ними — «где моя бронь?»\n• объяснить оплату, залог и отмену\n• следить за датами и написать, если освободятся или их займут\nХозяевам: сводка «что у меня сегодня?» — заявки, заезды, брони без итога — и подсказки по каждому событию.":
         ("Here's what I can do:\n• find a free place — «flat in the center from 20 to 22, up to 3000»\n• show your bookings and their status — «where is my booking?»\n• explain payment, deposit and cancellation\n• watch dates and tell you when they free up or get taken\nFor hosts: «what do I have today?» — requests, check-ins, bookings without an outcome — with a hint for each event.",
@@ -156,6 +162,9 @@ TABLE: dict[str, tuple[str, str]] = {
     "\nВ чате сначала отвечаю я. Нужен живой человек — нажмите «Позвать хозяина» вверху чата, и хозяину придёт уведомление. Если бронь подтверждена, телефон хозяина есть в брони.":
         ("\nIn the chat I answer first. Need a real person — tap «Позвать хозяина» (Call the host) at the top of the chat, and the host gets a notification. If the booking is confirmed, the host's phone is in the booking.",
          "\nЧатта адегенде мен жооп берем. Тирүү адам керек болсо — чаттын үстүндөгү «Позвать хозяина» баскычын басыңыз, үй ээсине билдирме барат. Брон ырасталган болсо, үй ээсинин телефону брондо бар."),
+    "Пока не знаю, какому хозяину написать: вы не открыли объявление и ещё не бронировали. Откройте объявление и спросите меня там — дам прямую ссылку на чат.\n":
+        ("I don't know yet which host to write to: you haven't opened a listing or booked yet. Open a listing and ask me there — I'll give you a direct chat link.\n",
+         "Кайсы үй ээсине жазууну азырынча билбейм: сиз жарнама ачкан жоксуз жана брондогон жоксуз. Жарнаманы ачып, ошол жерден сураңыз — чатка түз шилтеме берем.\n"),
     "Написать хозяину:\n1. Откройте объявление и нажмите «Написать в чат» (или в своей брони — «Написать хозяину»).\n2. В чате нажмите «Позвать хозяина» — Lala в чате замолчит, а хозяину придёт уведомление.\n3. Если бронь уже подтверждена, телефон хозяина есть в брони — можно позвонить.\nХозяин не отвечает, а вы уже оплатили? Деньги у lalafo — в брони нажмите «Проблема с жильём».":
         ("Write to the host:\n1. Open the listing and tap «Написать в чат» (Write to chat) — or in your booking, «Написать хозяину» (Write to the host).\n2. In the chat tap «Позвать хозяина» (Call the host) — Lala goes quiet and the host gets a notification.\n3. If the booking is confirmed, the host's phone is in the booking — you can call.\nThe host doesn't answer and you've already paid? lalafo holds the money — tap «Проблема с жильём» (Problem with the place) in the booking.",
          "Үй ээсине жазуу:\n1. Жарнаманы ачып, «Написать в чат» баскычын басыңыз (же броңуздан — «Написать хозяину»).\n2. Чатта «Позвать хозяина» баскычын басыңыз — Lala чатта унчукпай калат, үй ээсине билдирме барат.\n3. Брон ырасталган болсо, үй ээсинин телефону брондо бар — чалсаңыз болот.\nҮй ээси жооп бербей жатабы, а сиз төлөп койдуңузбу? Акча lalafo'до — брондо «Проблема с жильём» баскычын басыңыз."),
@@ -247,7 +256,7 @@ TABLE: dict[str, tuple[str, str]] = {
     ", ночи пт и сб — ": (", Fri and Sat nights — ", ", жума жана ишемби түндөрү — "),
     ", почасово — ": (", hourly — ", ", саатына — "),
     ". Напишите даты — посчитаю точную сумму со всеми сборами.": (". Send me the dates — I'll count the exact total with all fees.", ". Даталарды жазыңыз — бардык төлөмдөр менен так сумманы эсептейм."),
-    "Правила «": ("Rules of «", "«"),
+    "Правила «": ("Rules of «", "Эрежелер: «"),
     "особых правил нет": ("no special rules", "өзгөчө эрежелер жок"),
     ". Вмещает до ": (". Fits up to ", ". Батат: "),
     " гостей.": (" guests.", " конокко чейин."),
@@ -623,6 +632,43 @@ def _numbers(text: str, lang: str) -> str:
     return text
 
 
+# Названия объявлений пишет хозяин по-русски. Частые слова из названий переводим, чтобы ответ на английском
+# или кыргызском не прыгал на русский: «Уютная квартира в центре» → «Cozy apartment in the center» / «Борбордогу ыңгайлуу батир».
+NAME_PHRASES = [  # (русская фраза, английский, кыргызский) — сначала длинные
+    (r"квартира-студия|квартира студия", "studio apartment", "студия-батир"),
+    (r"двухкомнатн\w+ квартир\w+", "two-room apartment", "эки бөлмөлүү батир"),
+    (r"однокомнатн\w+ квартир\w+", "one-room apartment", "бир бөлмөлүү батир"),
+    (r"трехкомнатн\w+ квартир\w+|трёхкомнатн\w+ квартир\w+", "three-room apartment", "үч бөлмөлүү батир"),
+    (r"в центре", "in the center", "борбордо"), (r"у озера|на берегу", "by the lake", "көлдүн жээгинде"),
+    (r"с видом на горы", "with a mountain view", "тоо көрүнгөн"), (r"рядом с метро|у парка", "near the park", "парктын жанында"),
+    (r"уютн\w+", "cozy", "ыңгайлуу"), (r"современн\w+", "modern", "заманбап"), (r"просторн\w+", "spacious", "кенен"),
+    (r"светл\w+", "bright", "жарык"), (r"нов\w+", "new", "жаңы"), (r"тих\w+", "quiet", "тынч"),
+    (r"большой|большая|большое", "large", "чоң"), (r"семейн\w+", "family", "үй-бүлөлүк"),
+    (r"квартир\w*", "apartment", "батир"), (r"студи\w+", "studio", "студия"), (r"коттедж\w*", "cottage", "коттедж"),
+    (r"дом\b|дома\b", "house", "үй"), (r"комнат\w*", "room", "бөлмө"), (r"гостев\w+ дом\w*", "guest house", "конок үй"),
+]
+_NAME_RULES = [(re.compile(rf"(?<![{_C}])(?:{ru})(?![{_C}])", re.I), en, ky) for ru, en, ky in NAME_PHRASES]
+_KY_ADJ_FIRST = re.compile(r"(батир|үй|студия-батир|эки бөлмөлүү батир) борбордо")
+
+
+def _names(text: str, lang: str) -> str:
+    i = 0 if lang == "en" else 1
+
+    def fix(m: re.Match) -> str:
+        s = m.group(0)
+        for pat, en, ky in _NAME_RULES:
+            s = pat.sub(lambda mm, w=(en, ky)[i]: w.capitalize() if mm.group(0)[:1].isupper() else w, s)
+        if lang == "ky":
+            s = _KY_ADJ_FIRST.sub(lambda mm: "борбордогу " + mm.group(1), s)
+            # «Ыңгайлуу борбордогу батир» → «Борбордогу ыңгайлуу батир»: где жайгашканы — алдыда
+            s = re.sub(r"(«|• )([А-ЯӨҮҢа-яөүң]+) борбордогу ",
+                       lambda mm: mm.group(1) + "Борбордогу " + mm.group(2).lower() + " ", s)
+        return s
+    # Только в названиях: «…» и строки списка «• Название (…» / «• Название: …».
+    text = re.sub(r"«[^»\n]{2,80}»", fix, text)
+    return re.sub(r"(?m)^• [^(:\n#]{2,80}(?=[(:])", fix, text)
+
+
 def translate(reply: str, lang: str) -> str:
     """Готовый русский ответ → английский или кыргызский. Для 'ru' возвращает как есть."""
     if lang not in ("en", "ky") or not reply:
@@ -632,6 +678,7 @@ def translate(reply: str, lang: str) -> str:
     for pat, en, ky in _RULES:
         out = pat.sub((en, ky)[i].replace("\\", "\\\\"), out)
     out = _numbers(out, lang)
+    out = _names(out, lang)
     out = out[:1].upper() + out[1:]
     # «Не понял «слово»» → в английском без русских кавычек
     if lang == "en":

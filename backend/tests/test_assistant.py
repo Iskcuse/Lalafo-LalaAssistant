@@ -204,7 +204,7 @@ def test_host_summary_lists_requests(guest, host, today):
 
 
 def test_unknown_words_not_guessed_and_logged_for_training(guest, _app):
-    for q in ("Я хочу кушать", "Окошко картошка", "Ты смотрел Спанч Боба"):
+    for q in ("Принеси кувалду", "Окошко картошка", "Ты смотрел Спанч Боба"):
         assert "Не понял" in _ask(guest, q), q
     assert "1 сом" in _ask(guest, "Найти квартиру за 1 сом")
     assert "дешевле" in _ask(guest, "Че так дорого")
@@ -219,7 +219,7 @@ def test_unknown_words_not_guessed_and_logged_for_training(guest, _app):
         items = guest.get("/api/admin/unknown-questions", headers={"X-Admin-Token": "t"}).json()["items"]
     finally:
         admin.settings = config.settings
-    assert any(x["text"] == "Я хочу кушать" for x in items)
+    assert any(x["text"] == "Принеси кувалду" for x in items)
 
 
 def test_team_teaches_model_in_admin_panel(guest, _app):
@@ -456,3 +456,39 @@ def test_new_topics_answer_from_listing(guest):
     assert "pets" in r.lower() and _no_russian(r)
     r = _ask(guest, "балдар менен болобу", listing_id=1)
     assert "балдар" in r.lower() or "Балдар" in r
+
+
+def test_conversation_memory(guest):
+    """Короткое продолжение помнит прошлый вопрос: место, даты, бюджет."""
+    _ask(guest, "как доехать до Ала-Тоо университета")
+    assert "Ала-Тоо университет" in _ask(guest, "Квартира")  # ищет рядом с университетом, а не с нуля
+    r = _ask(guest, "найди квартиру с 24 по 26")
+    r2 = _ask(guest, "а на 3 ночи?")
+    assert "3 ночи" in r2 and r2 != r
+
+
+def test_listing_names_translated_and_smalltalk(guest):
+    r = _ask(guest, "find a flat for the weekend")
+    assert "Уютн" not in r and "Современн" not in r
+    assert "🙂" in _ask(guest, "уфф") or "😊" in _ask(guest, "уфф") or "Понимаю" in _ask(guest, "уфф")
+
+
+def test_admin_can_propose_new_topic(guest):
+    from dataclasses import replace
+
+    from app import config
+    from app.routers import admin
+    _ask(guest, "хочу покататься на лошади")
+    admin.settings = replace(config.settings, admin_token="t")
+    h = {"X-Admin-Token": "t"}
+    try:
+        r = guest.c.post("/api/admin/propose-topic", json={"text": "хочу покататься на лошади", "topic": "Развлечения"},
+                         headers=h | {"X-Requested-With": "lala"})
+        assert r.status_code == 200
+        items = guest.get("/api/admin/proposed-topics", headers=h).json()["items"]
+        assert items[0]["topic"] == "развлечения" and "хочу покататься на лошади" in items[0]["examples"]
+        unk = guest.get("/api/admin/unknown-questions", headers=h).json()["items"]
+        assert all(x["text"] != "хочу покататься на лошади" for x in unk)
+        assert "new:развлечения" in guest.get("/api/admin/questions.csv", headers=h).text
+    finally:
+        admin.settings = config.settings

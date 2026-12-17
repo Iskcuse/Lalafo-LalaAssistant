@@ -629,7 +629,7 @@ INTENT_RU = {"greet": "приветствие", "help": "что умеешь", "
              "host_money": "деньги хозяина", "host_guests": "гости хозяина", "host_howto": "как сделать в кабинете",
              "problem": "проблема с жильём", "change_booking": "перенос и продление", "geo": "дорога и карта",
              "ack": "согласие, «ок»", "how_calendar": "как пользоваться календарём",
-             "about_ai": "о помощнике", "complaint_ai": "недоволен помощником", "privacy": "обучение и данные", "listing_info": "об этом жилье", "secrets": "секреты", "offtopic": "не про аренду", "gibberish": "случайный набор", "decline": "нет, не надо", "amenities": "удобства", "wifi": "Wi‑Fi и интернет", "parking": "парковка", "pets": "с животными", "kids": "с детьми", "documents": "документы", "receipt": "чек и документы об оплате", "refund": "возврат денег", "review": "отзывы", "account": "вход и аккаунт", "become_host": "хочу сдавать", "support": "поддержка", "hourly": "почасово и днём", "long_stay": "на месяц и дольше", "safety": "безопасность и доверие", "transfer": "трансфер", "cleaning": "уборка и бельё", "language": "языки",
+             "about_ai": "о помощнике", "complaint_ai": "недоволен помощником", "privacy": "обучение и данные", "listing_info": "об этом жилье", "secrets": "секреты", "offtopic": "не про аренду", "gibberish": "случайный набор", "decline": "нет, не надо", "amenities": "удобства", "wifi": "Wi‑Fi и интернет", "parking": "парковка", "pets": "с животными", "kids": "с детьми", "documents": "документы", "receipt": "чек и документы об оплате", "refund": "возврат денег", "review": "отзывы", "account": "вход и аккаунт", "become_host": "хочу сдавать", "support": "поддержка", "hourly": "почасово и днём", "long_stay": "на месяц и дольше", "safety": "безопасность и доверие", "transfer": "трансфер", "cleaning": "уборка и бельё", "language": "языки", "smalltalk": "эмоции и болтовня",
              "other": "не понял"}
 HELLO = ("Привет! Я Lala AI. Подберу свободное жильё на ваши даты, проверю объявление, расскажу правила, залог и "
          "условия отмены, покажу статус ваших броней и напишу сам, если даты освободятся или их займут. "
@@ -726,6 +726,9 @@ def _rude(text: str) -> bool:
     return bool(_RUDE.search(text)) or shouting or text.count("!") >= 3
 
 
+SMALLTALK = ["Я тут 🙂 Устали искать? Напишите даты и район — подберу сам.",
+             "Понимаю! Если нужна помощь с жильём — я рядом: даты, цены, дорога, оплата.",
+             "😊 Давайте я сделаю скучную часть: скажите, когда и куда, — найду свободное."]
 SOFT = ["Понимаю, ситуация неприятная — давайте разберёмся вместе. ", "Извините, что так вышло. Я помогу. ",
         "Вижу, что вы расстроены. Сейчас постараюсь помочь. "]
 
@@ -931,6 +934,8 @@ def understand(text: str, listing: Listing | None, now: datetime) -> dict:
     if intent not in ("secrets", "offtopic", "complaint_ai", "problem") and (
             (geo.GEO_Q.search(q) and (geo.find_places(q) or listing is not None)) or intent == "geo"):
         ent["intent"] = "geo"
+        if places:
+            ent["place"] = (places[-1].name, (places[-1].lat, places[-1].lng))
         return ent
     # Проблема на заезде — важнее любой другой темы: сразу говорим про защиту денег и спор.
     if _PROBLEM.search(q) and intent not in ("secrets", "offtopic", "complaint_ai", "safety", "support"):
@@ -1039,7 +1044,9 @@ def _human_answer(db: Session, user: User, listing: Listing | None, now: datetim
         return ("Чат с хозяином — по ссылке:\n" + "\n".join(lines) + "\nВ чате сначала отвечаю я. Нужен живой "
                 "человек — нажмите «Позвать хозяина» вверху чата, и хозяину придёт уведомление. "
                 "Если бронь подтверждена, телефон хозяина есть в брони.")
-    return ("Написать хозяину:\n1. Откройте объявление и нажмите «Написать в чат» (или в своей брони — "
+    return ("Пока не знаю, какому хозяину написать: вы не открыли объявление и ещё не бронировали. "
+            "Откройте объявление и спросите меня там — дам прямую ссылку на чат.\n"
+            "Написать хозяину:\n1. Откройте объявление и нажмите «Написать в чат» (или в своей брони — "
             "«Написать хозяину»).\n2. В чате нажмите «Позвать хозяина» — Lala в чате замолчит, а хозяину придёт "
             "уведомление.\n3. Если бронь уже подтверждена, телефон хозяина есть в брони — можно позвонить.\n"
             "Хозяин не отвечает, а вы уже оплатили? Деньги у lalafo — в брони нажмите «Проблема с жильём».")
@@ -1194,6 +1201,8 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
         return random.choice(GREETS)
     if intent == "help":
         return _help_text(db, user, listing)
+    if intent == "smalltalk":
+        return random.choice(SMALLTALK)
     if intent == "ack":
         return random.choice(["Отлично! Если появится вопрос — я здесь.", "Договорились. Нужна помощь — пишите.",
                               "Хорошо! Если даты, которые вы смотрели, займут или освободят — я напишу сам."])
@@ -1336,11 +1345,69 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
             "«какие правила», «где моя бронь».")
 
 
+# ---------- память разговора ----------
+# Lala помнит, о чём шла речь в этом чате: место, даты, бюджет, объявление. «А на 3 ночи?», «а подешевле?»,
+# «квартира» после вопроса про университет — продолжают прошлый поиск, а не начинают с нуля.
+_FOLLOW = re.compile(r"^(?:а|и|ну|тогда|а если|а на|а в|а до|а что|а там|а есть|а можно|еще|ещё|also|and|what about)\b", re.I)
+_LISTING_FOLLOWUP = ("price", "rules", "times", "address", "deposit", "cancel", "discount", "amenities", "wifi",
+                     "parking", "pets", "kids", "hourly", "human", "listing_info")
+
+
+def context_of(ent: dict, listing: Listing | None) -> dict:
+    parsed = ent.get("parsed")
+    ctx = {"intent": ent["intent"], "max_price": ent.get("max_price"), "words": ent.get("words") or "",
+           "near": list(ent["near"]) if ent.get("near") else None, "near_name": ent.get("near_name"),
+           "check_in": parsed.check_in.isoformat() if parsed is not None and parsed.found else None,
+           "nights": ent.get("nights") or 1, "guests": ent.get("guests") or 1,
+           "listing_id": listing.id if listing is not None else None}
+    if ent["intent"] == "geo" and ent.get("place"):
+        ctx["near"], ctx["near_name"] = list(ent["place"][1]), ent["place"][0]
+    return ctx
+
+
+def remember(ent: dict, prev: dict | None, text: str, now: datetime) -> None:
+    """Дополнить короткий вопрос-продолжение тем, что было в прошлом вопросе этого чата."""
+    if not prev or prev.get("intent") not in ("search", "availability", "geo"):
+        return
+    q = text.lower().strip()
+    follow = bool(_FOLLOW.search(q))
+    if not follow and re.search(r"найд|найт|ищу|подбер|покажи|нужн|хочу|find|looking", q):
+        return  # новая просьба целиком («найди жильё срочно») — начинаем поиск с нуля
+    short = len(q.split()) <= 6 or follow
+    if not short or ent["intent"] not in ("search", "availability", "price", "other", "discount", "help"):
+        return
+    if ent["intent"] in ("other", "help", "price", "discount", "availability"):
+        if not (ent["parsed"].found or ent.get("max_price") or ent.get("expensive") or ent.get("words")
+                or re.search(r"ноч|сутк|гост|человек|дешевл|дороже|квартир|жиль|студи|коттедж|night|guest", q)):
+            return
+        ent["intent"] = "search"
+    if ent["intent"] != "search":
+        return
+    from .date_parser import ParsedDates
+    if not ent.get("near") and prev.get("near") and not ent.get("words"):
+        ent["near"], ent["near_name"] = tuple(prev["near"]), prev.get("near_name")
+    if not ent["parsed"].found and prev.get("check_in"):
+        nights = ent["parsed"].nights or prev.get("nights") or 1
+        ent["parsed"] = ParsedDates(date.fromisoformat(prev["check_in"]), nights)
+        ent["nights"] = nights
+    if not ent.get("max_price") and prev.get("max_price") and not ent.get("expensive"):
+        ent["max_price"] = prev["max_price"]
+    if ent.get("expensive") and prev.get("max_price"):
+        ent["max_price"] = None
+    if not ent.get("words") and prev.get("words") and not ent.get("near"):
+        ent["words"] = prev["words"]
+    if ent.get("guests", 1) == 1 and prev.get("guests", 1) > 1:
+        ent["guests"] = prev["guests"]
+    ent["remembered"] = True
+
+
 def answer(db: Session, user: User, text: str, listing: Listing | None, now: datetime) -> AssistantMessage:
-    prev = db.scalar(select(AssistantMessage.text).where(AssistantMessage.user_id == user.id,
-                                                         AssistantMessage.role == "assistant",
-                                                         AssistantMessage.id > last_divider_id(db, user.id))
-                     .order_by(AssistantMessage.id.desc()).limit(1))
+    prev_msg = db.scalar(select(AssistantMessage).where(AssistantMessage.user_id == user.id,
+                                                        AssistantMessage.role == "assistant",
+                                                        AssistantMessage.id > last_divider_id(db, user.id))
+                         .order_by(AssistantMessage.id.desc()).limit(1))
+    prev = prev_msg.text if prev_msg else None
+    prev_ctx = (prev_msg.meta or {}).get("ctx") if prev_msg else None
     asked = add(db, user.id, "user", text)
     reply = ""
     from . import i18n, lang
@@ -1372,6 +1439,9 @@ def answer(db: Session, user: User, text: str, listing: Listing | None, now: dat
         from . import lang
         original, text = text, lang.to_russian(text)  # английский и кыргызский → русский смысл для модели
         ent = understand(text, listing, now)
+        if listing is None and prev_ctx and prev_ctx.get("listing_id") and ent["intent"] in _LISTING_FOLLOWUP:
+            listing = db.get(Listing, prev_ctx["listing_id"])  # «а залог какой?» — про то же объявление, что и раньше
+        remember(ent, prev_ctx, text, now)
         reply = basic_answer(db, user, text, listing, now, ent)
         # Два вопроса в одном сообщении («как связаться с хозяином? как оплата?») — отвечаем на оба.
         parts = [x.strip() for x in re.split(r"[?!.;]+|\s(?:и ещё|а ещё|а также)\s", text) if len(x.split()) >= 2]
@@ -1385,7 +1455,8 @@ def answer(db: Session, user: User, text: str, listing: Listing | None, now: dat
                 reply = "\n\n".join(basic_answer(db, user, p, listing, now, e) for _, p, e in seen[:2])
                 ent = seen[0][2]
         text = original
-        meta = {"intent": INTENT_RU.get(ent["intent"], ent["intent"]), "confidence": ent["confidence"]}
+        meta = {"intent": INTENT_RU.get(ent["intent"], ent["intent"]), "confidence": ent["confidence"],
+                "ctx": context_of(ent, listing)}
         unknown = ent["intent"] in ("other", "gibberish") or ent["confidence"] < 0.6
         guess = INTENT_RU.get(ent["intent"], ent["intent"])
         if unknown:

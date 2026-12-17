@@ -177,7 +177,8 @@ def export_questions(db: DB):
     w.writerow(["text", "model_intent", "model_topic", "confidence", "count", "unknown", "last_at", "correct_intent"])
     for x in data["items"]:
         w.writerow([x["text"], x["intent"], RU.get(x["intent"], x["guess"]), round(float(x["confidence"] or 0), 3),
-                    x["count"], int(bool(x["unknown"])), x["at"], ""])
+                    x["count"], int(bool(x["unknown"])), x["at"],
+                    x["intent"] if str(x["intent"]).startswith("new:") else ""])
     w.writerow([])
     w.writerow(["# темы для correct_intent:"] + [f"{k} = {v}" for k, v in RU.items()])
     name = f"lala-questions-{utcnow():%Y-%m-%d}.csv"
@@ -220,6 +221,38 @@ def learn(body: Learn, db: DB):
     n = load_learned(db)
     now, conf = predict(body.text)
     return {"learned": n, "now": now, "confidence": round(conf, 2)}
+
+
+class Propose(BaseModel):
+    text: str = Field(min_length=1, max_length=600)
+    topic: str = Field(min_length=2, max_length=34)
+
+
+@router.post("/propose-topic")
+def propose_topic(body: Propose, db: DB):
+    """Вопрос не подходит ни к одной теме — помечаем его новой темой. Модель на нём не учится, пока у темы
+    нет ответа: разработчик добавит тему в dataset.py и ответ в assistant.py, когда наберутся примеры."""
+    from sqlalchemy import update
+
+    from ..models import AiQuestion
+    topic = " ".join(body.topic.split()).lower()
+    db.execute(update(AiQuestion).where(func.lower(AiQuestion.text) == body.text.strip().lower())
+               .values(intent=f"new:{topic}"[:40], guess=f"новая тема: {topic}"[:60], unknown=False))
+    db.commit()
+    return {"ok": True, "topic": topic}
+
+
+@router.get("/proposed-topics")
+def proposed_topics(db: DB):
+    from ..models import AiQuestion
+    rows = list(db.scalars(select(AiQuestion).where(AiQuestion.intent.like("new:%")).order_by(AiQuestion.id.desc())))
+    by: dict[str, list[str]] = {}
+    for q in rows:
+        by.setdefault(q.intent[4:], [])
+        if q.text not in by[q.intent[4:]]:
+            by[q.intent[4:]].append(q.text)
+    items = sorted(({"topic": k, "count": len(v), "examples": v[:5]} for k, v in by.items()), key=lambda x: -x["count"])
+    return {"items": items}
 
 
 @router.get("/learned")
