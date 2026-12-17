@@ -374,6 +374,15 @@ details.more[open] summary::after { content: "−"; }
 .modebar .host-link.on { border-color: var(--green); background: var(--green-bg); }
 .badge-inline { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: #d92d20; color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
 .post-btn { margin-left: 6px; }
+@media (min-width: 761px) and (max-width: 1100px) {
+  /* Планшет и небольшой ноутбук: шапка и меню разделов помещаются без обрезки */
+  .logo-sub, .ts-cat { display: none; }
+  .topbar-in { gap: 10px; }
+}
+@media (min-width: 761px) and (max-width: 1000px) {
+  .modebar-in { gap: 0; }
+  .modebar a { padding: 12px 8px; font-size: 13px; }
+}
 .navlink.icon-only svg { vertical-align: middle; }
 @media (max-width: 760px) { .modebar, .post-btn, .navlink.icon-only { display: none; } }
 
