@@ -172,8 +172,8 @@ def _listing_for(prop: Property) -> Listing | None:
 
 def find_free(db: Session, now: datetime, day: date | None = None, nights: int = 1, guests: int = 1,
               text: str = "", max_price: int | None = None, exclude_property: int | None = None,
-              limit: int = 3) -> list[dict]:
-    """Свободные объекты посуточно. Без дат — просто подходящие, отсортированные по цене."""
+              limit: int = 3, near: tuple[float, float] | None = None) -> list[dict]:
+    """Свободные объекты посуточно. Без дат — по цене; с местом рядом (near) — ближайшие к нему."""
     words = [w for w in re.findall(r"[а-яёa-z0-9]+", text.lower()) if len(w) > 2]
     found = []
     for prop in db.scalars(select(Property).where(Property.booking_enabled.is_(True))):
@@ -197,8 +197,14 @@ def find_free(db: Session, now: datetime, day: date | None = None, nights: int =
         price = item.get("total", item.get("price_per_night"))
         if max_price is not None and price > max_price:
             continue
+        if near is not None and prop.lat and prop.lng:
+            from .geo import km
+            item["near_km"] = km(near, (float(prop.lat), float(prop.lng)))
         found.append(item)
-    found.sort(key=lambda x: x.get("total", x.get("price_per_night", 0)))
+    if near is not None:
+        found.sort(key=lambda x: x.get("near_km", 999))
+    else:
+        found.sort(key=lambda x: x.get("total", x.get("price_per_night", 0)))
     return found[:limit]
 
 
@@ -207,7 +213,8 @@ def _fmt_found(items: list[dict], day: date | None, nights: int, links: bool = T
     for x in items:
         price = (f"{fmt_money(x['total'])} за {_nights_label(nights)}" if "total" in x
                  else f"от {fmt_money(x['price_per_night'])} за ночь")
-        lines.append(f"• {x['name']} ({x['place']}) — {price}" + (f" #/l/{x['listing_id']}" if links else ""))
+        dist = f", ≈{x['near_km'] * 1.35:.1f} км".replace(".", ",") if "near_km" in x else ""
+        lines.append(f"• {x['name']} ({x['place']}{dist}) — {price}" + (f" #/l/{x['listing_id']}" if links else ""))
     return "\n".join(lines)
 
 
@@ -613,7 +620,7 @@ INTENT_RU = {"greet": "приветствие", "help": "что умеешь", "
              "my_bookings": "мои брони", "watch": "следить за датами", "payment": "оплата",
              "human": "позвать хозяина", "host_today": "сводка хозяина", "host_requests": "заявки хозяина",
              "host_money": "деньги хозяина", "host_guests": "гости хозяина", "host_howto": "как сделать в кабинете",
-             "problem": "проблема с жильём", "change_booking": "перенос и продление", "how_calendar": "как пользоваться календарём",
+             "problem": "проблема с жильём", "change_booking": "перенос и продление", "geo": "дорога и карта", "how_calendar": "как пользоваться календарём",
              "about_ai": "о помощнике", "complaint_ai": "недоволен помощником", "privacy": "обучение и данные", "listing_info": "об этом жилье", "secrets": "секреты", "offtopic": "не про аренду", "gibberish": "случайный набор",
              "other": "не понял"}
 HELLO = ("Привет! Я Lala AI. Подберу свободное жильё на ваши даты, проверю объявление, расскажу правила, залог и "
@@ -855,6 +862,20 @@ def understand(text: str, listing: Listing | None, now: datetime) -> dict:
     if _MATH.search(q) and not parsed.found:
         ent["intent"] = "offtopic"
         return ent
+    # Дорога и расстояния: «как доехать до Ошского базара», «далеко ли до Иссык-Куля» — отвечаем по карте.
+    from . import geo
+    places = geo.find_places(q)
+    # «Найди квартиру рядом с Ошским базаром» — это поиск, но ближайшие к месту идут первыми.
+    if places and places[0].city == "Бишкек" and re.search(r"найд|найт|подбер|сним|квартир|жиль|студи|ночлег", q) \
+            and intent not in ("secrets", "offtopic", "problem"):
+        ent["intent"], ent["near"] = "search", (places[0].lat, places[0].lng)
+        ent["near_name"] = places[0].name
+        ent["words"] = ""
+        return ent
+    if intent not in ("secrets", "offtopic", "complaint_ai", "problem") and (
+            (geo.GEO_Q.search(q) and (geo.find_places(q) or listing is not None)) or intent == "geo"):
+        ent["intent"] = "geo"
+        return ent
     # Проблема на заезде — важнее любой другой темы: сразу говорим про защиту денег и спор.
     if _PROBLEM.search(q) and intent not in ("secrets", "offtopic", "complaint_ai"):
         ent["intent"] = "problem"
@@ -989,6 +1010,15 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
     if intent == "thanks":
         return random.choice(["Пожалуйста! Если даты, которые вы смотрели, займут или освободят — я напишу сам.",
                               "Рада помочь! Нужно что-то ещё — пишите.", "Всегда пожалуйста. Хорошей поездки!"])
+    if intent == "geo":
+        from . import geo
+        prop = listing.property if listing is not None else None
+        origin = (float(prop.lat), float(prop.lng)) if prop is not None and prop.lat and prop.lng else None
+        ans = geo.answer(text, origin, prop.name if prop is not None else "")
+        if ans:
+            return ans
+        return ("Подскажу дорогу по Кыргызстану: спросите, например, «как доехать до Чолпон-Аты?», «далеко ли от "
+                "Ошского базара до аэропорта?» или откройте объявление и спросите «что рядом?».")
     if intent in ("problem", "change_booking"):
         return guest_case_answer(db, user, intent, now)
     if intent in HOST_INTENTS:
@@ -1047,12 +1077,13 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
         day = parsed.check_in if parsed.found else None
         if day is None and ent.get("urgent"):
             day = local_today(now)  # «срочно» — ищем на сегодня, заезд сегодня можно до 23:00
-        items = find_free(db, now, day, nights, guests, ent["words"], ent["max_price"], limit=3)
+        items = find_free(db, now, day, nights, guests, ent["words"], ent["max_price"], limit=3, near=ent.get("near"))
         late = False
         if not items and ent.get("urgent") and day == local_today(now) and not parsed.found:
             # Поздно вечером на сегодня уже не заселиться — сразу предлагаем завтра, а не «ничего нет».
             day, late = day + timedelta(days=1), True
-            items = find_free(db, now, day, nights, guests, ent["words"], ent["max_price"], limit=3)
+            items = find_free(db, now, day, nights, guests, ent["words"], ent["max_price"], limit=3,
+                              near=ent.get("near"))
         budget = ent["max_price"]
         if not items and budget:
             cheaper = find_free(db, now, day, nights, guests, ent["words"], None, limit=2)
@@ -1078,6 +1109,8 @@ def basic_answer(db: Session, user: User, text: str, listing: Listing | None, no
             head = (f"Свободно на {_period(day, nights)}" if day else "Подходящие варианты") + \
                    (f" до {fmt_money(budget)}" if budget else "") + ":\n"
         tail = "" if day else "\nНапишите даты — посчитаю точную сумму."
+        if ent.get("near_name"):
+            head = head.rstrip(":\n") + f" — ближе всего к месту «{ent['near_name']}» (км по городу):\n"
         return head + _fmt_found(items, day, nights) + tail
     if prop is None and intent in ("price", "rules", "times", "address", "deposit", "cancel", "discount"):
         return _need_listing(INTENT_RU[intent])
@@ -1135,6 +1168,9 @@ def answer(db: Session, user: User, text: str, listing: Listing | None, now: dat
             db.rollback()
     meta = {}
     if not reply:
+        from . import lang
+        english = lang.is_english(text)
+        original, text = text, lang.to_russian(text)  # английский и кыргызский → русский смысл для модели
         ent = understand(text, listing, now)
         reply = basic_answer(db, user, text, listing, now, ent)
         # Два вопроса в одном сообщении («как связаться с хозяином? как оплата?») — отвечаем на оба.
@@ -1148,6 +1184,9 @@ def answer(db: Session, user: User, text: str, listing: Listing | None, now: dat
             if len(seen) >= 2:
                 reply = "\n\n".join(basic_answer(db, user, p, listing, now, e) for _, p, e in seen[:2])
                 ent = seen[0][2]
+        if english and ent["intent"] not in ("other", "gibberish"):
+            reply = lang.EN_NOTE + reply
+        text = original
         meta = {"intent": INTENT_RU.get(ent["intent"], ent["intent"]), "confidence": ent["confidence"]}
         unknown = ent["intent"] in ("other", "gibberish") or ent["confidence"] < 0.6
         guess = INTENT_RU.get(ent["intent"], ent["intent"])

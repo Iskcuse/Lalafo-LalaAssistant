@@ -316,3 +316,21 @@ def test_problem_and_change_booking(guest, today):
     r = _ask(guest, "хозяин не пустил в квартиру, что делать?")
     assert "Проблема с жильём" in r and f"#/booking/{b['id']}" in r
     assert "Перенести или продлить" in _ask(guest, "можно продлить ещё на ночь?")
+
+
+def test_geo_directions_and_search_near_place(guest):
+    r = _ask(guest, "как доехать до Чолпон-Аты?")
+    assert "250 км" in r and "Западного автовокзала" in r
+    assert "Ош" in _ask(guest, "сколько ехать до Оша?")
+    r = _ask(guest, "найди квартиру рядом с Ошским базаром")
+    assert "Ошский базар" in r and "км" in r and "#/l/" in r
+    r = _ask(guest, "что рядом?", listing_id=1)
+    assert "Рядом с" in r and "пешком" in r
+
+
+def test_english_and_kyrgyz_questions(guest):
+    r = _ask(guest, "How do I get to the airport?")
+    assert r.startswith("(I understood") and "Манас" in r
+    assert "Залог" in _ask(guest, "deposit?", listing_id=1) or "залог" in _ask(guest, "deposit?", listing_id=1).lower()
+    assert "сом" in _ask(guest, "канча турат?", listing_id=1)
+    assert "Позвать хозяина" in _ask(guest, "ээсин чакыр")
