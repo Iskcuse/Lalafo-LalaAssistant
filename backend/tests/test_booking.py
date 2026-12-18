@@ -170,18 +170,28 @@ def test_extra_guests_discount_and_deposit_separate(guest, today):
     assert q["deposit"] == 1000 and q["grand_total"] == q["total"] + 1000
 
 
+def _plain_day(today, days=13):
+    """День без праздничной цены: новогодняя цена (31.12–01.01) важнее базовой и выходной."""
+    d = today + D(days)
+    while (d.month, d.day) in ((12, 31), (1, 1), (1, 2)):
+        d += D(3)
+    return d
+
+
 def test_price_change_affects_new_quotes_only(host, guest, today):
-    b = guest.post("/api/listings/1/bookings", booking_body(today + D(13), nights=1)).json()
+    day = _plain_day(today)
+    b = guest.post("/api/listings/1/bookings", booking_body(day, nights=1)).json()
     host.patch("/api/host/properties/1", {"price_daily": 2700, "price_weekend": 3300})
-    q = guest.post("/api/listings/1/quote", stay(today + D(13), nights=1)).json()
+    q = guest.post("/api/listings/1/quote", stay(day, nights=1)).json()
     assert q["total"] in (2700, 3300)
     assert guest.get(f"/api/bookings/{b['id']}").json()["total"] == b["total"]  # цена брони зафиксирована
 
 
 def test_price_changed_during_checkout(host, guest, today):
-    q = guest.post("/api/listings/1/quote", stay(today + D(13), nights=1)).json()
+    day = _plain_day(today)
+    q = guest.post("/api/listings/1/quote", stay(day, nights=1)).json()
     host.patch("/api/host/properties/1", {"price_daily": 9999, "price_weekend": 9999})
-    r = guest.post("/api/listings/1/bookings", booking_body(today + D(13), nights=1, expected_total=q["total"]))
+    r = guest.post("/api/listings/1/bookings", booking_body(day, nights=1, expected_total=q["total"]))
     assert r.status_code == 409 and r.json()["code"] == "price_changed" and r.json()["new_total"] == 9999
 
 

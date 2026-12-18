@@ -101,6 +101,7 @@ def test_early_checkout_frees_remaining_nights(guest, host, today):
     _at(today, 13, 16)  # гость уже заехал
     assert host.post(f"/api/host/bookings/{b['id']}/check_in").status_code == 200
     _at(today, 14, 10)  # выехал на следующий день вместо трёх
+    host.login("host@demo.kg")  # часы перемотаны на 2 недели — сессия могла истечь
     assert host.post(f"/api/host/bookings/{b['id']}/check_out").status_code == 200
     cal = _cal(host, 40)
     assert cal[(today + D(16)).isoformat()]["state"] == "available"

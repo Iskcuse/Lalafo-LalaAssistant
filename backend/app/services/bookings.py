@@ -350,9 +350,11 @@ def release_at(booking: Booking) -> datetime:
 
 
 def payout(booking: Booking, now: datetime) -> dict:
-    """Безопасная сделка: где сейчас деньги гостя.
+    """Безопасная сделка: где сейчас деньги гостя. Это состояние в базе и виртуальный баланс хозяина;
+    сами деньги лежат на номинальном счёте платформы у платёжного шлюза (см. payments.py).
 
-    HELD — у lalafo; FROZEN — спор, ждём поддержку; RELEASED — у хозяина; REFUNDED — вернули гостю;
+    HELD — удержаны до заезда и ещё RELEASE_HOURS; FROZEN — спор, ждём решения поддержки;
+    RELEASED — выплачены хозяину (Payout API); REFUNDED — вернули гостю (Refund / Void);
     DIRECT — гость заплатил хозяину напрямую (наличные), защита не действует; NONE — ещё не платили.
     """
     from .payments import paid_amount
